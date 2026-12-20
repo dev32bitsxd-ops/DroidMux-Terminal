@@ -1,0 +1,49 @@
+package com.droidmux.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+final class Prefs {
+    static final String ASK = "ask";
+    static final String CMD = "cmd";
+    static final String PS = "ps";
+    static final String LINUX = "linux";
+
+    private final SharedPreferences sp;
+
+    Prefs(Context c) {
+        sp = c.getSharedPreferences("droidmux", Context.MODE_PRIVATE);
+    }
+
+    int fontSize() {
+        return sp.getInt("font_size", 14);
+    }
+
+    void setFontSize(int v) {
+        sp.edit().putInt("font_size", Math.max(8, Math.min(32, v))).apply();
+    }
+
+    String defaultShell() {
+        return sp.getString("default_shell", ASK);
+    }
+
+    void setDefaultShell(String v) {
+        sp.edit().putString("default_shell", v).apply();
+    }
+
+    boolean edgeSwipe() {
+        return sp.getBoolean("edge_swipe", true);
+    }
+
+    void setEdgeSwipe(boolean v) {
+        sp.edit().putBoolean("edge_swipe", v).apply();
+    }
+
+    boolean permAsked() {
+        return sp.getBoolean("perm_asked", false);
+    }
+
+    void setPermAsked(boolean v) {
+        sp.edit().putBoolean("perm_asked", v).apply();
+    }
+}

@@ -1,0 +1,63 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK
+        shell: bash
+        run: ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+
+      - name: Save build log to branch ci-log
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/cilog && cd /tmp/cilog
+          git init -q -b ci-log
+          { echo "run ${{ github.run_number }} commit ${{ github.sha }} job-status ${{ job.status }}"; \
+            echo "-----"; tail -n 600 "$GITHUB_WORKSPACE/build.log" 2>/dev/null || echo "(no build.log)"; } > build.log
+          git add build.log
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "log run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-log || true
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/DroidMux-build-${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DroidMux-build-${{ github.run_number }}
+          path: dist/*.apk
+
+      - name: Publish release (download link for the phone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" dist/*.apk \
+            --target "${{ github.sha }}" \
+            --title "DroidMux build ${{ github.run_number }}" \
+            --notes "APK debug dengan kunci tetap, bisa dipasang menimpa build sebelumnya."

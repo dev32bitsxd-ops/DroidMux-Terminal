@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'com.droidmux.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.droidmux.id'
+        minSdk 24
+        // Kept at 28 on purpose: Android 10+ blocks running binaries from app data for newer targets,
+        // and build 2 (Alpine via proot) needs that. Personal APK, not for Play Store.
+        targetSdk 28
+        versionCode runNumber
+        versionName "0.1.${runNumber}"
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        debug {
+            // Fixed key so every build can be installed over the previous one.
+            storeFile file('../droidmux-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    packaging { jniLibs { useLegacyPackaging = true } }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation project(':terminal-view')
+    implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
+}
