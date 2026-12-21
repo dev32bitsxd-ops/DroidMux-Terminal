@@ -177,6 +177,8 @@ final class I18n {
                 + "  droidmux-setup-components   install Alpine Linux and packages\n"
                 + "  droidmux-setup-lang [file]  install a language file (JSON)\n"
                 + "  droidmux-change-lang [code] switch language\n"
+                + "  droidmux-setup-api [pkg]    choose the API provider (Shizuku or any provider app)\n"
+                + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (Alpine)");
 
         e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");
@@ -231,6 +233,76 @@ final class I18n {
         e("winget.mapped", "%s -> %s");
         e("winget.python_hint", "python and pip are now available.");
         e("winget.bad_name", "Invalid package name: %s");
+        e("pick.api", "API Shell (%s)");
+        e("pick.api_missing", "API Shell (not set up)");
+        e("sh.banner.api1", "DroidMux API Shell via %s");
+        e("sh.banner.api2", "Commands run with the provider's privileges (shell/ADB level).");
+        e("sh.banner.api3", "Dangerous commands ask for confirmation. droidmux-undo reverts recorded changes. Type help.");
+        e("help.api", "API Shell: every line runs on the phone through the API provider.\n"
+                + "  cd <dir>         change the working directory (provider side)\n"
+                + "  clear, exit      clear the screen, close the session\n"
+                + "  droidmux-undo    revert the last recorded change (list: droidmux-undo list)\n"
+                + "  droidmux-setup-api   choose the API provider\n"
+                + "Dangerous commands (pm disable/uninstall/clear, settings put, wm, rm, reboot ...) ask first.\n"
+                + "rm on phone storage moves items to the DroidMux Trash (restore with: restore <id> in CMD).\n"
+                + "Interactive programs (vi, top, ...) do not work here: there is no terminal on the provider side.");
+        e("api.not_set_up", "No API provider is selected yet. Run droidmux-setup-api in any session, choose a provider (for example Shizuku), then open an API Shell.");
+        e("api.scan_header", "API providers:");
+        e("api.row", "  %d) %s  [%s]");
+        e("api.state.ready", "ready");
+        e("api.state.not_installed", "not installed");
+        e("api.state.not_running", "installed, not running");
+        e("api.state.needs_permission", "running, permission needed");
+        e("api.state.no_service", "no API service");
+        e("api.ask_select", "Select a provider (number, Enter to cancel): ");
+        e("api.invalid", "Invalid choice: %s");
+        e("api.not_found", "No API provider found for package: %s");
+        e("api.trust", "%s will run the commands you type in the API Shell with its own privileges. DroidMux never shares this access with other apps. Use it? [y/N]: ");
+        e("api.shizuku_hint", "Start Shizuku first (open the Shizuku app and start the service), then run droidmux-setup-api again.");
+        e("api.permission_wait", "Waiting for the Shizuku permission dialog (approve it)...");
+        e("api.permission_denied", "Permission was not granted.");
+        e("api.set", "API provider set to %s.");
+        e("api.open_ask", "Open an API Shell session now? [Y/n]: ");
+        e("api.forgotten", "API provider removed.");
+        e("api.status", "Current API provider: %s (%s)");
+        e("api.current_none", "No API provider selected.");
+        e("api.no_provider", "No API provider selected. Run droidmux-setup-api.");
+        e("api.not_ready", "The API provider is not ready: %s. Run droidmux-setup-api.");
+        e("api.exec_failed", "Provider error: %s");
+        e("guard.title", "Dangerous command: %s");
+        e("guard.compound", "This is a compound command: DroidMux cannot work out an undo for it.");
+        e("guard.refused", "Refused: %s is a protected path.");
+        e("guard.undo_yes", "Undo available: %s");
+        e("guard.undo_no", "This cannot be undone.");
+        e("guard.ask", "Run it? [y/N]: ");
+        e("guard.ask_yes", "Type yes to run it: ");
+        e("guard.skipped", "Not run.");
+        e("guard.trash_note", "rm is redirected: items move to the DroidMux Trash instead of being deleted.");
+        e("guard.display_hint", "If the screen becomes unusable, run: wm %s reset");
+        e("guard.r.disable", "disables an app");
+        e("guard.r.suspend", "suspends an app");
+        e("guard.r.hide", "hides an app");
+        e("guard.r.uninstall", "uninstalls an app");
+        e("guard.r.clear", "deletes all data of an app");
+        e("guard.r.permission", "changes an app permission");
+        e("guard.r.setting", "changes a system setting");
+        e("guard.r.display", "changes the screen size or density");
+        e("guard.r.prop", "changes a system property");
+        e("guard.r.service", "switches a system service");
+        e("guard.r.power", "restarts or powers off the phone");
+        e("guard.r.destroy", "can destroy data on a device");
+        e("guard.r.recursive", "changes permissions recursively");
+        e("guard.r.delete", "deletes files");
+        e("undo.empty", "Nothing to undo.");
+        e("undo.header", "Recorded changes (newest first):");
+        e("undo.row", "  %d) %s  %s");
+        e("undo.will", "Will undo: %s");
+        e("undo.run", "Command: %s");
+        e("undo.ask", "Undo this change? [y/N]: ");
+        e("undo.done", "Undone: %s");
+        e("undo.failed", "Undo failed (exit %d). The entry is kept.");
+        e("undo.recorded", "Undo recorded: %s  (droidmux-undo)");
+        e("undo.bad_number", "No recorded change with number %s.");
         e("winget.usage", "Usage: winget install|uninstall|search|list|upgrade <name>");
     }
 

@@ -18,6 +18,9 @@ final class DmCommands {
     interface Console {
         void print(String s);
 
+        /** Raw output without adding a newline (streamed program output). */
+        void raw(String s);
+
         void progress(String s);
 
         /** Prompts and waits for a line; null when cancelled with Ctrl-C. */
@@ -40,6 +43,8 @@ final class DmCommands {
             case "droidmux-setup-components":
             case "droidmux-setup-lang":
             case "droidmux-change-lang":
+            case "droidmux-setup-api":
+            case "droidmux-undo":
             case "winget":
                 return true;
             default:
@@ -48,7 +53,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -64,6 +69,12 @@ final class DmCommands {
                     break;
                 case "droidmux-setup-components":
                     setupComponents(ctx, con);
+                    break;
+                case "droidmux-setup-api":
+                    setupApi(ctx, con, args);
+                    break;
+                case "droidmux-undo":
+                    undo(ctx, con, args);
                     break;
                 case "winget":
                     winget(ctx, con, args);
@@ -339,6 +350,163 @@ final class DmCommands {
             con.print(I18n.t("winget.python_hint"));
         } catch (Exception e) {
             DLog.e("alpine", "python symlink failed", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ API providers
+
+    private static void setupApi(Context ctx, Console con, List<String> args) {
+        Prefs pr = new Prefs(ctx);
+        if (args.contains("--forget")) {
+            pr.setApiProvider("");
+            DLog.i("api-audit", "provider removed");
+            con.print(I18n.t("api.forgotten"));
+            return;
+        }
+        if (args.contains("--status")) {
+            ApiProviders.Provider cur = ApiProviders.current(ctx);
+            con.print(cur == null ? I18n.t("api.current_none") : I18n.t("api.status", cur.label(), cur.status(ctx)));
+            return;
+        }
+        ApiProviders.Provider chosen = null;
+        if (args.isEmpty()) {
+            List<ApiProviders.Provider> all = ApiProviders.scan(ctx);
+            con.print(I18n.t("api.scan_header"));
+            for (int i = 0; i < all.size(); i++) {
+                ApiProviders.Provider p = all.get(i);
+                String name = p instanceof ApiProviders.ContractAdapter
+                        ? ((ApiProviders.ContractAdapter) p).labelFor(ctx) : p.label();
+                con.print(I18n.t("api.row", i + 1, name, p.status(ctx)));
+            }
+            con.print("");
+            String sel = con.ask(I18n.t("api.ask_select"));
+            if (sel == null || sel.trim().isEmpty()) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+            sel = sel.trim();
+            int n = sel.matches("[0-9]{1,3}") ? Integer.parseInt(sel) : 0;
+            if (n < 1 || n > all.size()) {
+                con.print(I18n.t("api.invalid", sel));
+                return;
+            }
+            chosen = all.get(n - 1);
+        } else {
+            String pkg = args.get(0);
+            if (!pkg.matches("[A-Za-z0-9._]+")) {
+                con.print(I18n.t("api.invalid", pkg));
+                return;
+            }
+            if (pkg.equals(ApiProviders.SHIZUKU_PKG) || pkg.equalsIgnoreCase(ApiProviders.SHIZUKU_ID)) {
+                chosen = new ApiProviders.ShizukuAdapter();
+            } else {
+                ApiProviders.ContractAdapter ca = new ApiProviders.ContractAdapter(pkg);
+                if (!ca.ready(ctx)) {
+                    con.print(I18n.t("api.not_found", pkg));
+                    return;
+                }
+                chosen = ca;
+            }
+        }
+        if (chosen instanceof ApiProviders.ContractAdapter) {
+            String name = ((ApiProviders.ContractAdapter) chosen).labelFor(ctx);
+            if (!((ApiProviders.ContractAdapter) chosen).ready(ctx)) {
+                con.print(I18n.t("api.exec_failed", chosen.status(ctx)));
+                return;
+            }
+            String ok = con.ask(I18n.t("api.trust", name));
+            if (ok == null || !(ok.trim().equalsIgnoreCase("y") || ok.trim().equalsIgnoreCase("yes"))) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+        } else {
+            if (!chosen.ready(ctx)) {
+                String st = chosen.status(ctx);
+                if (st.equals(I18n.t("api.state.not_installed")) || st.equals(I18n.t("api.state.not_running"))) {
+                    con.print(I18n.t("api.exec_failed", st));
+                    con.print(I18n.t("api.shizuku_hint"));
+                    return;
+                }
+                con.print(I18n.t("api.permission_wait"));
+                if (!chosen.ensurePermission(ctx, 60000)) {
+                    con.print(I18n.t("api.permission_denied"));
+                    return;
+                }
+            }
+        }
+        pr.setApiProvider(chosen.id());
+        DLog.i("api-audit", "provider set: " + chosen.id());
+        con.print(I18n.t("api.set", chosen.label()));
+        String open = con.ask(I18n.t("api.open_ask"));
+        if (open != null) {
+            String o = open.trim().toLowerCase(Locale.ROOT);
+            if (o.isEmpty() || o.equals("y") || o.equals("yes")) AppBridge.openApiSession();
+        }
+    }
+
+    private static void undo(final Context ctx, final Console con, List<String> args) {
+        List<ApiUndo.Entry> l = ApiUndo.list(ctx);
+        if (!args.isEmpty() && args.get(0).equals("list")) {
+            if (l.isEmpty()) {
+                con.print(I18n.t("undo.empty"));
+                return;
+            }
+            con.print(I18n.t("undo.header"));
+            for (int i = l.size() - 1; i >= 0; i--) {
+                con.print(I18n.t("undo.row", l.size() - i, WinFs.fmtDate(l.get(i).time) + " "
+                        + WinFs.fmtTime(l.get(i).time), l.get(i).desc));
+            }
+            return;
+        }
+        if (l.isEmpty()) {
+            con.print(I18n.t("undo.empty"));
+            return;
+        }
+        int index = l.size() - 1;
+        if (!args.isEmpty()) {
+            String a = args.get(0);
+            int n = a.matches("[0-9]{1,3}") ? Integer.parseInt(a) : 0;
+            if (n < 1 || n > l.size()) {
+                con.print(I18n.t("undo.bad_number", a));
+                return;
+            }
+            index = l.size() - n;
+        }
+        ApiProviders.Provider pv = ApiProviders.current(ctx);
+        if (pv == null) {
+            con.print(I18n.t("api.no_provider"));
+            return;
+        }
+        if (!pv.ready(ctx)) {
+            con.print(I18n.t("api.not_ready", pv.status(ctx)));
+            return;
+        }
+        ApiUndo.Entry e = l.get(index);
+        con.print(I18n.t("undo.will", e.desc));
+        con.print(I18n.t("undo.run", e.cmd));
+        String ok = con.ask(I18n.t("undo.ask"));
+        if (ok == null || !(ok.trim().equalsIgnoreCase("y") || ok.trim().equalsIgnoreCase("yes"))) {
+            con.print(I18n.t("common.cancelled"));
+            return;
+        }
+        DLog.i("api-audit", "undo: " + e.desc + " => " + e.cmd);
+        int code = pv.exec(ctx, e.cmd, new ApiProviders.Sink() {
+            @Override
+            public void text(String s) {
+                con.raw(s);
+            }
+        }, new ApiProviders.Cancel() {
+            @Override
+            public boolean cancelled() {
+                return con.cancelled();
+            }
+        });
+        DLog.i("api-audit", "undo exit " + code);
+        if (code == 0) {
+            ApiUndo.remove(ctx, index);
+            con.print(I18n.t("undo.done", e.desc));
+        } else {
+            con.print(I18n.t("undo.failed", code));
         }
     }
 

@@ -91,7 +91,8 @@ public final class MainActivity extends Activity {
         if (SESSIONS.isEmpty()) {
             Diagnostics.run(this);
             String d = prefs.defaultShell();
-            if (d.equals(Prefs.ASK) || (d.equals(Prefs.ALPINE) && !alpineReady())) d = Prefs.CMD;
+            if (d.equals(Prefs.ASK) || (d.equals(Prefs.ALPINE) && !alpineReady())
+                    || (d.equals(Prefs.API) && !apiReady())) d = Prefs.CMD;
             newSession(d);
         } else {
             for (TerminalSession s : SESSIONS) s.updateTerminalSessionClient(sessionClient);
@@ -363,8 +364,26 @@ public final class MainActivity extends Activity {
     private void newSessionFromDefault() {
         String d = prefs.defaultShell();
         if (d.equals(Prefs.ASK)) pickShell();
-        else if (d.equals(Prefs.ALPINE) && !alpineReady()) newSession(Prefs.CMD);
+        else if ((d.equals(Prefs.ALPINE) && !alpineReady()) || (d.equals(Prefs.API) && !apiReady())) {
+            newSession(Prefs.CMD);
+        }
         else newSession(d);
+    }
+
+    private boolean apiReady() {
+        return ApiProviders.current(this) != null;
+    }
+
+    void openApiSession() {
+        newSession(Prefs.API);
+    }
+
+    private void showApiInfo() {
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle(I18n.t("pick.api_missing"))
+                .setMessage(I18n.t("api.not_set_up"))
+                .setPositiveButton(I18n.t("common.ok"), null)
+                .show();
     }
 
     private boolean alpineReady() {
@@ -373,8 +392,9 @@ public final class MainActivity extends Activity {
 
     private void pickShell() {
         final String[] labels = {I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
-                alpineReady() ? I18n.t("pick.alpine") : I18n.t("pick.alpine_missing")};
-        final String[] kinds = {Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE};
+                alpineReady() ? I18n.t("pick.alpine") : I18n.t("pick.alpine_missing"),
+                apiReady() ? I18n.t("pick.api", ApiProviders.current(this).label()) : I18n.t("pick.api_missing")};
+        final String[] kinds = {Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE, Prefs.API};
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(I18n.t("pick.title"))
                 .setItems(labels, (d, w) -> newSession(kinds[w]))
@@ -402,10 +422,18 @@ public final class MainActivity extends Activity {
             showAlpine();
             return;
         }
+        if (kind.equals(Prefs.API) && !apiReady()) {
+            showApiInfo();
+            return;
+        }
         counter++;
         TerminalSession s;
         String label;
-        if (kind.equals(Prefs.ALPINE)) {
+        if (kind.equals(Prefs.API)) {
+            ApiProviders.Provider pv = ApiProviders.current(this);
+            label = (pv.id().equals(ApiProviders.SHIZUKU_ID) ? "Shizuku " : "API ") + counter;
+            s = new TerminalSession(new WinShell(this, WinShell.Mode.API), 2000, sessionClient);
+        } else if (kind.equals(Prefs.ALPINE)) {
             label = "Alpine " + counter;
             List<String> argv = AlpineManager.command(this, "/root", new ArrayList<String>());
             s = new TerminalSession(argv.get(0), getFilesDir().getAbsolutePath(), argv.toArray(new String[0]),
@@ -780,9 +808,9 @@ public final class MainActivity extends Activity {
         sl.setTextColor(0xFFEEEEEE);
         sl.setPadding(0, dp(14), 0, 0);
         box.addView(sl);
-        final String[] kinds = {Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE};
+        final String[] kinds = {Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE, Prefs.API};
         String[] names = {I18n.t("set.ask"), I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
-                I18n.t("pick.alpine")};
+                I18n.t("pick.alpine"), I18n.t("pick.api", "API")};
         Spinner sp = new Spinner(this);
         sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
         int sel = 0;

@@ -9,6 +9,7 @@ final class Prefs {
     static final String PS = "ps";
     static final String LINUX = "linux";
     static final String ALPINE = "alpine";
+    static final String API = "api";
 
     private final SharedPreferences sp;
 
@@ -46,6 +47,15 @@ final class Prefs {
 
     void setPermAsked(boolean v) {
         sp.edit().putBoolean("perm_asked", v).apply();
+    }
+
+    /** Selected API provider: "shizuku", a package name, or "" for none. */
+    String apiProvider() {
+        return sp.getString("api_provider", "");
+    }
+
+    void setApiProvider(String v) {
+        sp.edit().putString("api_provider", v).apply();
     }
 
     /** Set when proot only starts with seccomp disabled on this phone (found by the proot self-test). */

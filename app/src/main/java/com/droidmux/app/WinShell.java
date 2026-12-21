@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  * real pseudo terminal, so programs such as nano or python behave normally.
  */
 final class WinShell implements VirtualShell {
-    enum Mode {CMD, POWERSHELL}
+    enum Mode {CMD, POWERSHELL, API}
 
     private static final String[] CMD_NAMES = {"dir", "cd", "chdir", "cls", "echo", "type", "mkdir", "md", "rmdir",
             "rd", "del", "erase", "copy", "move", "ren", "rename", "ver", "whoami", "hostname", "date", "time", "help",
@@ -49,6 +49,8 @@ final class WinShell implements VirtualShell {
     private volatile int cols = 80;
     private volatile int rows = 24;
     private volatile File cwd;
+    private final ApiProviders.Provider provider;
+    private volatile String apiCwd = "/";
 
     // line editor (main thread)
     private final StringBuilder line = new StringBuilder();
@@ -80,6 +82,7 @@ final class WinShell implements VirtualShell {
         this.ctx = ctx.getApplicationContext();
         this.mode = mode;
         this.cwd = WinFs.cRoot();
+        this.provider = mode == Mode.API ? ApiProviders.current(this.ctx) : null;
     }
 
     // ------------------------------------------------------------------ VirtualShell
@@ -91,6 +94,16 @@ final class WinShell implements VirtualShell {
         rows = rowCount;
         DLog.i("shell", "start " + mode + " " + columns + "x" + rowCount);
         StringBuilder b = new StringBuilder();
+        if (mode == Mode.API) {
+            b.append("\033[2J\033[H\033[31m");
+            b.append(I18n.t("sh.banner.api1", provider == null ? "-" : provider.label())).append("\r\n");
+            b.append(I18n.t("sh.banner.api2")).append("\r\n");
+            b.append(I18n.t("sh.banner.api3")).append("\r\n\033[0m\r\n");
+            DLog.i("api-audit", "API shell opened, provider=" + (provider == null ? "none" : provider.id()));
+            send(b.toString());
+            redraw();
+            return;
+        }
         if (mode == Mode.POWERSHELL) {
             // PowerShell blue, like the real thing.
             b.append("\033]11;#012456\007\033]10;#EEEDF0\007");
@@ -327,6 +340,8 @@ final class WinShell implements VirtualShell {
     private String prompt() {
         String po = promptOverride;
         if (po != null) return po;
+        if (mode == Mode.API) return (provider != null && provider.id().equals(ApiProviders.SHIZUKU_ID) ? "shizuku" : "api")
+                + ":" + apiCwd + " $ ";
         String p = WinFs.display(ctx, cwd);
         return mode == Mode.POWERSHELL ? "PS " + p + "> " : p + ">";
     }
@@ -338,7 +353,8 @@ final class WinShell implements VirtualShell {
         int plen = pr.length();
         StringBuilder b = new StringBuilder();
         if (curRow > 0) b.append("\033[").append(curRow).append('A');
-        b.append('\r').append(pr).append(line).append("\033[J");
+        boolean red = mode == Mode.API && promptOverride == null;
+        b.append('\r').append(red ? "\033[31m" + pr + "\033[0m" : pr).append(line).append("\033[J");
         int end = plen + line.length();
         if (end > 0 && end % c == 0) b.append(" \r");
         int target = plen + cursor;
@@ -382,6 +398,7 @@ final class WinShell implements VirtualShell {
                     try {
                         DLog.i("cmd", run);
                         if (mode == Mode.POWERSHELL) runPs(run);
+                        else if (mode == Mode.API) runApi(run);
                         else runCmd(run);
                     } catch (Throwable t) {
                         DLog.e("cmd", "failed: " + run, t);
@@ -413,6 +430,7 @@ final class WinShell implements VirtualShell {
     // ------------------------------------------------------------------ tab completion
 
     private void complete() {
+        if (mode == Mode.API) return;
         String s = line.substring(0, cursor);
         int sp = s.lastIndexOf(' ');
         String word = s.substring(sp + 1);
@@ -1275,11 +1293,132 @@ final class WinShell implements VirtualShell {
         }
     }
 
+    // ------------------------------------------------------------------ API Shell
+
+    private void raw(String s) {
+        if (s.isEmpty()) return;
+        String t = s.replace("\r\n", "\n").replace("\n", "\r\n");
+        lastChildByte = t.charAt(t.length() - 1) & 0xFF;
+        send(t);
+    }
+
+    private String captureApi(String cmd) {
+        final StringBuilder sb = new StringBuilder();
+        int code = provider.exec(ctx, cmd, new ApiProviders.Sink() {
+            @Override
+            public void text(String s) {
+                sb.append(s);
+            }
+        }, new ApiProviders.Cancel() {
+            @Override
+            public boolean cancelled() {
+                return cancel;
+            }
+        });
+        return code == 0 ? sb.toString() : null;
+    }
+
+    private int apiExec(String cmd) {
+        flush();
+        lastChildByte = '\n';
+        return provider.exec(ctx, "cd " + ApiGuard.q(apiCwd) + " 2>/dev/null; " + cmd, new ApiProviders.Sink() {
+            @Override
+            public void text(String s) {
+                raw(s);
+            }
+        }, new ApiProviders.Cancel() {
+            @Override
+            public boolean cancelled() {
+                return cancel;
+            }
+        });
+    }
+
+    private void runApi(String line) {
+        List<String> t = tokenize(line, true);
+        if (t.isEmpty()) return;
+        String c = t.get(0).toLowerCase(Locale.ROOT);
+        switch (c) {
+            case "exit":
+                flush();
+                exiting = true;
+                host.exit(0);
+                return;
+            case "clear":
+            case "cls":
+                flush();
+                send("\033[2J\033[3J\033[H");
+                return;
+            case "help":
+                p(I18n.t("help.api"));
+                return;
+            default:
+        }
+        if (DmCommands.handles(t.get(0))) {
+            dm(t.get(0), new ArrayList<>(t.subList(1, t.size())));
+            return;
+        }
+        if (provider == null) {
+            p(I18n.t("api.no_provider"));
+            return;
+        }
+        if (!provider.ready(ctx)) {
+            p(I18n.t("api.not_ready", provider.status(ctx)));
+            return;
+        }
+        if (c.equals("cd")) {
+            String target = t.size() > 1 ? t.get(1) : "/";
+            String out = captureApi("cd " + ApiGuard.q(apiCwd) + " && cd " + ApiGuard.q(target) + " && pwd");
+            if (out == null || out.trim().isEmpty()) p(I18n.t("err.path"));
+            else apiCwd = out.trim().split("\n")[0].trim();
+            return;
+        }
+        ApiGuard.Plan plan = ApiGuard.plan(line, apiCwd, new ApiGuard.Capture() {
+            @Override
+            public String get(String cmd) {
+                return captureApi(cmd);
+            }
+        });
+        DLog.i("api-audit", "cmd: " + line + (plan.reason != null ? "  [dangerous: " + plan.reason + "]" : ""));
+        if (plan.refused != null) {
+            p(plan.refused);
+            DLog.i("api-audit", "refused: " + plan.refused);
+            return;
+        }
+        if (plan.reason != null) {
+            p("\033[31m" + I18n.t("guard.title", plan.reason) + "\033[0m");
+            p(line);
+            if (plan.note != null) p(plan.note);
+            p(plan.undoCmd != null ? I18n.t("guard.undo_yes", plan.undoDesc) : I18n.t("guard.undo_no"));
+            String a = ask(I18n.t(plan.needTyped ? "guard.ask_yes" : "guard.ask"));
+            boolean ok = a != null && (plan.needTyped ? a.trim().equalsIgnoreCase("yes")
+                    : (a.trim().equalsIgnoreCase("y") || a.trim().equalsIgnoreCase("yes")));
+            if (!ok) {
+                p(I18n.t("guard.skipped"));
+                DLog.i("api-audit", "not confirmed");
+                return;
+            }
+            DLog.i("api-audit", "confirmed");
+        }
+        int code = apiExec(plan.run);
+        DLog.i("api-audit", "exit " + code);
+        if (code == 0 && plan.undoCmd != null) {
+            ApiUndo.push(ctx, plan.undoDesc, plan.undoCmd);
+            if (lastChildByte != '\n') raw("\n");
+            p(I18n.t("undo.recorded", plan.undoDesc));
+        }
+    }
+
     private void dm(String name, List<String> args) {
         DmCommands.run(ctx, new DmCommands.Console() {
             @Override
             public void print(String s) {
                 p(s);
+            }
+
+            @Override
+            public void raw(String s) {
+                WinShell.this.raw(s);
             }
 
             @Override
