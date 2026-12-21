@@ -28,7 +28,7 @@ android {
         }
     }
 
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols.add("**/libproot*.so"); keepDebugSymbols.add("**/libtalloc.so") } }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

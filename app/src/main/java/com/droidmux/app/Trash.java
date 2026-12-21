@@ -55,14 +55,14 @@ final class Trash {
         File root = onShared(f) ? sharedRoot() : privateRoot(c);
         String id = System.currentTimeMillis() + "-" + (counter++);
         File dir = new File(root, id);
-        if (!dir.mkdirs()) throw new IOException("Tidak bisa membuat folder tempat sampah: " + root);
+        if (!dir.mkdirs()) throw new IOException("Cannot create the Trash folder: " + root);
         File payload = new File(dir, "payload");
         if (!f.renameTo(payload)) {
             WinFs.copyTree(f, payload);
             if (!WinFs.deleteTree(f)) {
                 WinFs.deleteTree(payload);
                 WinFs.deleteTree(dir);
-                throw new IOException("Gagal menghapus (dilindungi?): " + f.getName());
+                throw new IOException("Cannot delete (protected?): " + f.getName());
             }
         }
         try (OutputStream o = new FileOutputStream(new File(dir, "meta.txt"))) {
@@ -109,7 +109,7 @@ final class Trash {
         File target = new File(it.originalPath);
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("Folder asal tidak bisa dibuat: " + parent);
+            throw new IOException("Cannot recreate the original folder: " + parent);
         }
         int n = 1;
         while (target.exists()) {

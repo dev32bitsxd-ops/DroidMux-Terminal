@@ -25,9 +25,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Bundle proot (from Termux packages)
+        shell: bash
+        run: |
+          sudo apt-get install -y patchelf > /dev/null
+          bash scripts/fetch-proot.sh 2>&1 | tee proot-fetch.log
+
       - name: Build debug APK
         shell: bash
-        run: ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+        run: ./gradlew --no-daemon assembleDebug 2>&1 | tee -a build.log
 
       - name: Save build log to branch ci-log
         if: always()
@@ -38,7 +44,8 @@ jobs:
           mkdir -p /tmp/cilog && cd /tmp/cilog
           git init -q -b ci-log
           { echo "run ${{ github.run_number }} commit ${{ github.sha }} job-status ${{ job.status }}"; \
-            echo "-----"; tail -n 600 "$GITHUB_WORKSPACE/build.log" 2>/dev/null || echo "(no build.log)"; } > build.log
+            echo "----- proot fetch"; tail -n 60 "$GITHUB_WORKSPACE/proot-fetch.log" 2>/dev/null || echo "(none)"; \
+            echo "----- gradle"; tail -n 600 "$GITHUB_WORKSPACE/build.log" 2>/dev/null || echo "(no build.log)"; } > build.log
           git add build.log
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "log run ${{ github.run_number }}"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-log || true
@@ -60,4 +67,4 @@ jobs:
           gh release create "build-${{ github.run_number }}" dist/*.apk \
             --target "${{ github.sha }}" \
             --title "DroidMux build ${{ github.run_number }}" \
-            --notes "APK debug dengan kunci tetap, bisa dipasang menimpa build sebelumnya."
+            --notes "Debug APK with a fixed (public) debug key; installs over the previous build."

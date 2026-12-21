@@ -1,0 +1,423 @@
+package com.droidmux.app;
+
+import android.content.Context;
+import android.system.Os;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/** The DroidMux built-in commands: droidmux-*, and the winget wrapper around apk. */
+final class DmCommands {
+    /** What a command needs from the shell that runs it. */
+    interface Console {
+        void print(String s);
+
+        void progress(String s);
+
+        /** Prompts and waits for a line; null when cancelled with Ctrl-C. */
+        String ask(String prompt);
+
+        boolean cancelled();
+
+        File cwd();
+
+        /** Runs a complete guest command in Alpine on a real terminal; returns its exit status. */
+        int runAlpine(List<String> guestArgv);
+    }
+
+    private DmCommands() {
+    }
+
+    static boolean handles(String name) {
+        switch (name.toLowerCase(Locale.ROOT)) {
+            case "droidmux":
+            case "droidmux-setup-components":
+            case "droidmux-setup-lang":
+            case "droidmux-change-lang":
+            case "winget":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
+            "droidmux-change-lang", "winget"};
+
+    static void run(Context ctx, Console con, String name, List<String> args) {
+        try {
+            switch (name.toLowerCase(Locale.ROOT)) {
+                case "droidmux":
+                    con.print(I18n.t("dm.list"));
+                    break;
+                case "droidmux-setup-lang":
+                    setupLang(ctx, con, args);
+                    break;
+                case "droidmux-change-lang":
+                    changeLang(con, args);
+                    break;
+                case "droidmux-setup-components":
+                    setupComponents(ctx, con);
+                    break;
+                case "winget":
+                    winget(ctx, con, args);
+                    break;
+                default:
+            }
+        } catch (IOException e) {
+            con.print(I18n.t("err.generic", e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------------------ languages
+
+    private static void setupLang(Context ctx, Console con, List<String> args) throws IOException {
+        for (String a : args) {
+            if (a.equals("--template")) {
+                File f = new File(WinFs.home(ctx), "droidmux-lang-template.json");
+                try (FileOutputStream o = new FileOutputStream(f)) {
+                    o.write(I18n.templateJson().getBytes(StandardCharsets.UTF_8));
+                }
+                con.print(I18n.t("lang.template_written", WinFs.display(ctx, f)));
+                return;
+            }
+            if (a.startsWith("--")) {
+                con.print(I18n.t("dm.unknown_option", a));
+                return;
+            }
+        }
+        String path = args.isEmpty() ? null : args.get(0);
+        if (path == null) {
+            path = con.ask(I18n.t("lang.ask_path"));
+            if (path == null || path.trim().isEmpty()) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+            path = path.trim();
+        }
+        String text;
+        if (path.equalsIgnoreCase("browse")) {
+            text = AppBridge.pickText();
+            if (text == null) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+        } else {
+            File f = WinFs.resolve(ctx, con.cwd(), path);
+            try {
+                text = I18n.readText(f);
+            } catch (IOException e) {
+                con.print(I18n.t("lang.read_failed", e.getMessage()));
+                return;
+            }
+        }
+        int[] counts = new int[2];
+        I18n.Lang l;
+        try {
+            l = I18n.install(text, counts);
+        } catch (IOException e) {
+            con.print(I18n.t("lang.invalid", e.getMessage()));
+            return;
+        }
+        DLog.i("lang", "installed " + l.code + " (" + l.name + ")");
+        con.print(I18n.t("lang.installed", l.code, l.name));
+        if (counts[0] > 0 || counts[1] > 0) con.print(I18n.t("lang.extra", counts[0], counts[1]));
+        String a = con.ask(I18n.t("lang.ask_activate"));
+        if (a == null) return;
+        a = a.trim().toLowerCase(Locale.ROOT);
+        if (a.isEmpty() || a.equals("y") || a.equals("yes")) {
+            if (I18n.set(l.code)) {
+                AppBridge.languageChanged();
+                con.print(I18n.t("lang.activated", l.name));
+            }
+        }
+    }
+
+    private static void changeLang(Console con, List<String> args) throws IOException {
+        if (args.size() >= 2 && args.get(0).equals("--remove")) {
+            String code = args.get(1);
+            try {
+                if (I18n.remove(code)) {
+                    AppBridge.languageChanged();
+                    con.print(I18n.t("lang.removed", code));
+                } else {
+                    con.print(I18n.t("lang.not_found", code));
+                }
+            } catch (IOException e) {
+                con.print(I18n.t("lang.cannot_remove", e.getMessage()));
+            }
+            return;
+        }
+        List<I18n.Lang> all = I18n.installed();
+        String choice = args.isEmpty() ? null : args.get(0);
+        if (choice == null) {
+            con.print(I18n.t("lang.list_header"));
+            for (int i = 0; i < all.size(); i++) {
+                I18n.Lang l = all.get(i);
+                con.print("  " + (i + 1) + ") " + l.code + "  " + l.name
+                        + (l.code.equals(I18n.currentCode()) ? "  " + I18n.t("lang.current") : ""));
+            }
+            choice = con.ask(I18n.t("lang.ask_select"));
+            if (choice == null || choice.trim().isEmpty()) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+            choice = choice.trim();
+        }
+        String code = null;
+        if (choice.matches("[0-9]+")) {
+            int n = Integer.parseInt(choice);
+            if (n >= 1 && n <= all.size()) code = all.get(n - 1).code;
+        } else {
+            for (I18n.Lang l : all) if (l.code.equalsIgnoreCase(choice)) code = l.code;
+        }
+        if (code == null || !I18n.set(code)) {
+            con.print(I18n.t("lang.not_found", choice));
+            return;
+        }
+        AppBridge.languageChanged();
+        for (I18n.Lang l : I18n.installed()) {
+            if (l.code.equals(code)) con.print(I18n.t("lang.activated", l.name));
+        }
+    }
+
+    // ------------------------------------------------------------------ components
+
+    private static final class Item {
+        final String label;
+        final String[] pkgs;
+        final long mb;
+        final String probe;
+
+        Item(String label, long mb, String probe, String... pkgs) {
+            this.label = label;
+            this.mb = mb;
+            this.probe = probe;
+            this.pkgs = pkgs;
+        }
+    }
+
+    private static void setupComponents(Context ctx, final Console con) {
+        boolean perm = WinFs.cRoot().list() != null;
+        boolean proot = AlpineManager.prootAvailable(ctx);
+        boolean alpine = AlpineManager.installed(ctx);
+        con.print(I18n.t("setup.title"));
+        con.print("");
+        con.print(I18n.t("setup.row.perm", perm ? I18n.t("setup.ok") : I18n.t("setup.missing")));
+        con.print(I18n.t("setup.row.proot", proot ? I18n.t("setup.ok") : I18n.t("setup.missing"),
+                proot ? "arm64" : AlpineManager.cpuName()));
+        if (!perm) con.print(I18n.t("setup.perm_hint"));
+        con.print("");
+        if (!proot) {
+            con.print(I18n.t("setup.no_proot", AlpineManager.cpuName()));
+            return;
+        }
+        final Item[] items = {
+                new Item(I18n.t("setup.comp.alpine"), 4, null),
+                new Item("git", 20, "git", "git"),
+                new Item(I18n.t("setup.comp.python"), 45, "python3", "python3", "py3-pip"),
+                new Item("nano", 2, "nano", "nano"),
+                new Item("curl", 5, "curl", "curl"),
+        };
+        for (int i = 0; i < items.length; i++) {
+            boolean has = i == 0 ? alpine : alpine && AlpineManager.pkgInstalled(ctx, items[i].pkgs[0]);
+            con.print(I18n.t("setup.item", i + 1, items[i].label,
+                    has ? I18n.t("setup.state.installed") : I18n.t("setup.state.not_installed")));
+        }
+        con.print("");
+        String sel = con.ask(I18n.t("setup.ask"));
+        if (sel == null || sel.trim().isEmpty()) {
+            con.print(I18n.t("common.cancelled"));
+            return;
+        }
+        boolean[] want = new boolean[items.length];
+        sel = sel.trim().toLowerCase(Locale.ROOT);
+        if (sel.equals("all")) {
+            Arrays.fill(want, true);
+        } else {
+            for (String tok : sel.split("[\\s,]+")) {
+                if (tok.matches("[0-9]+")) {
+                    int n = Integer.parseInt(tok);
+                    if (n >= 1 && n <= items.length) want[n - 1] = true;
+                }
+            }
+        }
+        List<String> pkgs = new ArrayList<>();
+        long mb = 0;
+        boolean needAlpine = false;
+        for (int i = 0; i < items.length; i++) {
+            if (!want[i]) continue;
+            if (i == 0) {
+                if (!alpine) {
+                    needAlpine = true;
+                    mb += items[0].mb;
+                }
+            } else if (!(alpine && AlpineManager.pkgInstalled(ctx, items[i].pkgs[0]))) {
+                pkgs.addAll(Arrays.asList(items[i].pkgs));
+                mb += items[i].mb;
+            }
+        }
+        if (!pkgs.isEmpty() && !alpine && !needAlpine) {
+            needAlpine = true;
+            mb += items[0].mb;
+        }
+        if (!needAlpine && pkgs.isEmpty()) {
+            con.print(I18n.t("setup.nothing"));
+            return;
+        }
+        if (needAlpine && !want[0]) con.print(I18n.t("setup.needs_alpine"));
+        String ok = con.ask(I18n.t("setup.size_warn", "~" + mb + " MB"));
+        if (ok == null || !(ok.trim().equalsIgnoreCase("y") || ok.trim().equalsIgnoreCase("yes"))) {
+            con.print(I18n.t("common.cancelled"));
+            return;
+        }
+        if (needAlpine) {
+            AlpineManager.Out out = new AlpineManager.Out() {
+                @Override
+                public void line(String s) {
+                    con.print(s);
+                }
+
+                @Override
+                public void progress(String s) {
+                    con.progress(s);
+                }
+
+                @Override
+                public boolean cancelled() {
+                    return con.cancelled();
+                }
+            };
+            if (!AlpineManager.install(ctx, out)) return;
+        }
+        if (!pkgs.isEmpty()) {
+            if (!apk(ctx, con, "add", pkgs)) return;
+        }
+        con.print(I18n.t("setup.done"));
+    }
+
+    private static boolean apk(Context ctx, Console con, String verb, List<String> pkgs) {
+        List<String> g = new ArrayList<>();
+        g.add("/sbin/apk");
+        g.add(verb);
+        if (verb.equals("add") || verb.equals("upgrade")) g.add("--no-cache");
+        g.addAll(pkgs);
+        con.print(I18n.t("setup.installing_pkgs", join(pkgs)));
+        int code = con.runAlpine(g);
+        DLog.i("alpine", "apk " + verb + " " + pkgs + " -> " + code);
+        if (code != 0) {
+            con.print(I18n.t("setup.pkgs_failed", code));
+            return false;
+        }
+        if (verb.equals("add")) linkPython(ctx, con);
+        return true;
+    }
+
+    private static String join(List<String> l) {
+        StringBuilder b = new StringBuilder();
+        for (String s : l) {
+            if (b.length() > 0) b.append(' ');
+            b.append(s);
+        }
+        return b.toString();
+    }
+
+    /** Alpine only ships python3; make "python" work too. */
+    private static void linkPython(Context ctx, Console con) {
+        if (!AlpineManager.pkgInstalled(ctx, "python3")) return;
+        if (AlpineManager.hasCommand(ctx, "python")) return;
+        File link = new File(AlpineManager.rootfs(ctx), "usr/local/bin/python");
+        try {
+            new File(link.getParent()).mkdirs();
+            Os.symlink("/usr/bin/python3", link.getAbsolutePath());
+            con.print(I18n.t("winget.python_hint"));
+        } catch (Exception e) {
+            DLog.e("alpine", "python symlink failed", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ winget
+
+    private static List<String> map(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        switch (n) {
+            case "python":
+            case "python3":
+                return Arrays.asList("python3", "py3-pip");
+            case "pip":
+            case "pip3":
+                return Arrays.asList("py3-pip");
+            case "node":
+            case "nodejs":
+                return Arrays.asList("nodejs", "npm");
+            case "gcc":
+            case "build-essential":
+                return Arrays.asList("gcc", "g++", "make", "musl-dev");
+            case "openssh":
+            case "ssh":
+                return Arrays.asList("openssh-client");
+            case "golang":
+            case "go":
+                return Arrays.asList("go");
+            case "java":
+            case "jdk":
+                return Arrays.asList("openjdk17");
+            default:
+                return Arrays.asList(n);
+        }
+    }
+
+    private static void winget(Context ctx, Console con, List<String> args) {
+        if (args.isEmpty()) {
+            con.print(I18n.t("winget.usage"));
+            return;
+        }
+        String verb = args.get(0).toLowerCase(Locale.ROOT);
+        List<String> names = new ArrayList<>(args.subList(1, args.size()));
+        for (String n : names) {
+            if (!n.matches("[A-Za-z0-9._+-]+")) {
+                con.print(I18n.t("winget.bad_name", n));
+                return;
+            }
+        }
+        boolean known = verb.equals("install") || verb.equals("uninstall") || verb.equals("search")
+                || verb.equals("list") || verb.equals("upgrade");
+        if (!known || ((verb.equals("install") || verb.equals("uninstall") || verb.equals("search")) && names.isEmpty())) {
+            con.print(I18n.t("winget.usage"));
+            return;
+        }
+        if (!AlpineManager.installed(ctx) || !AlpineManager.prootAvailable(ctx)) {
+            con.print(I18n.t("alp.not_installed_cmd"));
+            return;
+        }
+        switch (verb) {
+            case "install":
+            case "uninstall": {
+                List<String> pkgs = new ArrayList<>();
+                for (String n : names) {
+                    List<String> m = map(n);
+                    if (!(m.size() == 1 && m.get(0).equals(n.toLowerCase(Locale.ROOT)))) {
+                        con.print(I18n.t("winget.mapped", n, join(m)));
+                    }
+                    for (String x : m) if (!pkgs.contains(x)) pkgs.add(x);
+                }
+                apk(ctx, con, verb.equals("install") ? "add" : "del", pkgs);
+                break;
+            }
+            case "search":
+                con.runAlpine(Arrays.asList("/sbin/apk", "search", "-v", "--no-cache", names.get(0)));
+                break;
+            case "list":
+                con.runAlpine(Arrays.asList("/sbin/apk", "info", "-v"));
+                break;
+            default:
+                con.runAlpine(Arrays.asList("/sbin/apk", "upgrade", "--no-cache"));
+        }
+    }
+}

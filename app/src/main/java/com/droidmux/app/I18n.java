@@ -1,0 +1,406 @@
+package com.droidmux.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Translations. English is built in and is always the fallback. Other languages are JSON files
+ * ({"code": "id", "name": "Indonesian", "strings": {"key": "text"}}) installed with droidmux-setup-lang.
+ */
+final class I18n {
+    static final class Lang {
+        String code;
+        String name;
+    }
+
+    private static final Map<String, String> EN = new LinkedHashMap<>();
+    private static Map<String, String> cur = Collections.emptyMap();
+    private static String code = "en";
+    private static File dir;
+    private static SharedPreferences sp;
+
+    private static void e(String k, String v) {
+        EN.put(k, v);
+    }
+
+    static {
+        e("common.ok", "OK");
+        e("common.close", "Close");
+        e("common.cancel", "Cancel");
+        e("common.cancelled", "Cancelled.");
+
+        e("app.permission.title", "File access permission");
+        e("app.permission.message", "DroidMux needs all-files access so C:\\ can read and write phone storage and the Trash can work. You can revoke it any time in Android settings.");
+        e("app.permission.grant", "Grant");
+        e("app.permission.later", "Later");
+
+        e("side.new_session", "New Session");
+        e("side.keyboard", "Keyboard");
+        e("side.trash", "Trash");
+        e("side.alpine", "Linux (Alpine)");
+        e("side.settings", "Settings");
+        e("side.close_session", "Close session");
+
+        e("pick.title", "Select the Shell you want to use.");
+        e("pick.cmd", "Command Prompt");
+        e("pick.ps", "PowerShell (basic)");
+        e("pick.android", "Linux (Android sh)");
+        e("pick.alpine", "Alpine Linux");
+        e("pick.alpine_missing", "Alpine Linux (not installed)");
+
+        e("alpine.title", "Alpine Linux");
+        e("alpine.not_installed", "Alpine is not installed yet. Run droidmux-setup-components in any session to download and install it (about 4 MB, plus any packages you select).");
+        e("alpine.no_proot", "This build does not include proot for this CPU (%s), so Alpine cannot run here.");
+
+        e("trash.title", "Trash");
+        e("trash.empty_msg", "Empty. Files removed with del, rmdir or Remove-Item show up here.");
+        e("trash.empty_button", "Empty Trash");
+        e("trash.empty_confirm_title", "Empty Trash?");
+        e("trash.empty_confirm", "Everything is deleted permanently and cannot be restored.");
+        e("trash.restore", "Restore");
+        e("trash.delete_forever", "Delete permanently");
+        e("trash.restored", "Restored: %s");
+        e("trash.restore_failed", "Restore failed: %s");
+        e("trash.deleted", "Deleted permanently");
+        e("trash.emptied", "%d item(s) deleted permanently");
+        e("trash.moved", "Moved to Trash: %s  (restore with: restore %s)");
+        e("trash.failed", "Failed: %s");
+        e("trash.list_empty", "Trash is empty.");
+        e("trash.hint", "Restore: restore <id>     Empty: trash /e");
+        e("restore.usage", "Usage: restore <id>   (list ids with: trash)");
+        e("restore.not_found", "Id not found: %s");
+        e("restore.done", "Restored to: %s");
+        e("restore.failed", "Restore failed: %s");
+
+        e("set.title", "Settings");
+        e("set.font", "Font size");
+        e("set.default_shell", "Shell for New Session");
+        e("set.ask", "Ask every time");
+        e("set.edge", "Open sidebar by swiping from the left edge");
+        e("set.allfiles_grant", "Grant all-files access");
+        e("set.allfiles_ok", "All-files access: granted");
+        e("set.log", "View diagnostic log");
+        e("set.language", "Language");
+        e("set.language_hint", "Install more with droidmux-setup-lang");
+
+        e("log.title", "Diagnostic log");
+        e("log.empty", "(log is empty)");
+        e("log.copy", "Copy");
+        e("log.clear", "Clear");
+        e("log.copied", "Log copied");
+        e("log.cleared", "Log cleared");
+
+        e("sh.banner.cmd1", "DroidMux Terminal [Version %s]");
+        e("sh.banner.cmd2", "Command Prompt style on top of the Android shell.");
+        e("sh.banner.ps1", "DroidMux PowerShell (basic)");
+        e("sh.banner.ps2", "Only some cmdlets. No variables, pipelines or .ps1 scripts yet.");
+        e("sh.banner.drives", "C:\\ = phone storage, D:\\ = DroidMux home folder. Type help for help.");
+        e("sh.banner.noperm1", "WARNING: all-files access has not been granted, so C:\\ cannot be read.");
+        e("sh.banner.noperm2", "Open the sidebar > Settings > Grant all-files access.");
+
+        e("err.drive", "The system cannot find the drive specified.");
+        e("err.path", "The system cannot find the path specified.");
+        e("err.file_not_found", "File Not Found");
+        e("err.exists", "A subdirectory or file %s already exists.");
+        e("err.not_empty", "The directory is not empty: %s");
+        e("err.invalid_dir", "The directory name is invalid: %s");
+        e("err.denied", "Access is denied (protected): %s");
+        e("err.no_match", "Cannot find: %s");
+        e("err.exists_skip", "File already exists, not overwritten: %s");
+        e("err.name_used", "Name already in use: %s");
+        e("err.rename_failed", "Rename failed.");
+        e("err.mkdir_failed", "Cannot create directory: %s");
+        e("err.start_failed", "Cannot start command: %s");
+        e("err.generic", "Error: %s");
+        e("err.too_big", "File is larger than 1 MB, not shown. Use head, tail or less.");
+        e("err.ps_path", "Cannot find path '%s' because it does not exist.");
+        e("err.ps_notempty", "Directory '%s' is not empty. Add -Recurse to remove it.");
+        e("err.ps_exists", "An item with the name '%s' already exists.");
+        e("err.create_dir_failed", "Failed to create directory.");
+        e("err.create_file_failed", "Failed to create file.");
+        e("err.not_a_file", "The system cannot find the file specified: %s");
+
+        e("dir.of", " Directory of %s");
+        e("dir.files_label", "File(s)");
+        e("dir.dirs_label", "Dir(s)");
+        e("dir.bytes", "bytes");
+        e("ps.directory", "    Directory: %s");
+
+        e("copy.done", "%d file(s) copied.");
+        e("move.done", "%d file(s) moved.");
+        e("copy.usage", "Usage: copy <source> <destination>");
+        e("move.usage", "Usage: move <source> <destination>");
+        e("ren.usage", "Usage: ren <file> <new name>");
+        e("date.now", "The current date is: %s");
+        e("time.now", "The current time is: %s");
+        e("where.usage", "Usage: where <command>");
+
+        e("help.cmd", "Built-in commands (Command Prompt style):\n"
+                + "  DIR [path] [/b] [/s]      CD [path]       CLS         ECHO text [> file]\n"
+                + "  TYPE file                 MKDIR/MD dir    RMDIR/RD dir [/s]\n"
+                + "  DEL file (* ? allowed)    COPY src dst    MOVE src dst   REN file new\n"
+                + "  VER  DATE  TIME  WHOAMI  HOSTNAME  SET  WHERE  TASKLIST  EXIT\n"
+                + "  TRASH [/e]                RESTORE id      C:  D:  (switch drive)\n"
+                + "\n"
+                + "DEL and RMDIR move things to the Trash instead of deleting them.\n"
+                + "Other commands (ls, python, nano, ping, ...) run in Alpine when it is installed and has the\n"
+                + "command, otherwise in the Android shell.\n"
+                + "C:\\ = phone storage (/storage/emulated/0), D:\\ = DroidMux home folder.\n"
+                + "DroidMux commands: type droidmux");
+        e("help.ps", "Available cmdlets (basic):\n"
+                + "  Get-ChildItem (ls, dir, gci) [-Path] [-Recurse] [-Name]\n"
+                + "  Set-Location (cd, sl)   Get-Location (pwd)   Get-Content (cat, type)\n"
+                + "  Copy-Item (cp)   Move-Item (mv)   Remove-Item (rm, del) [-Recurse]\n"
+                + "  New-Item (ni) -ItemType Directory|File -Name x   mkdir   Rename-Item (ren)\n"
+                + "  Clear-Host (cls)   Write-Host (echo)   Get-Process (ps)   Get-Date   exit\n"
+                + "  trash   restore <id>\n"
+                + "Not available yet: variables, pipelines, .ps1 scripts. Remove-Item moves to the Trash.\n"
+                + "DroidMux commands: type droidmux");
+
+        e("dm.list", "DroidMux commands:\n"
+                + "  droidmux-setup-components   install Alpine Linux and packages\n"
+                + "  droidmux-setup-lang [file]  install a language file (JSON)\n"
+                + "  droidmux-change-lang [code] switch language\n"
+                + "  winget install|uninstall|search|list|upgrade <name>   package manager (Alpine)");
+
+        e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");
+        e("lang.read_failed", "Cannot read the file: %s");
+        e("lang.installed", "Installed language '%s' (%s).");
+        e("lang.ask_activate", "Switch to it now? [Y/n]: ");
+        e("lang.activated", "Language is now %s.");
+        e("lang.template_written", "Template written to %s. Copy it, translate the values, then install it with droidmux-setup-lang.");
+        e("lang.list_header", "Installed languages:");
+        e("lang.ask_select", "Select a language (number or code, Enter to cancel): ");
+        e("lang.not_found", "Unknown language: %s");
+        e("lang.removed", "Removed language '%s'.");
+        e("lang.cannot_remove", "Cannot remove: %s");
+        e("lang.current", "(current)");
+        e("lang.invalid", "Invalid language file: %s");
+        e("lang.extra", "Note: %d key(s) were not recognised and are ignored; %d key(s) are missing and fall back to English.");
+
+        e("setup.title", "DroidMux components");
+        e("setup.row.perm", "[%s] File access (all files)");
+        e("setup.row.proot", "[%s] proot (bundled, %s)");
+        e("setup.ok", "OK");
+        e("setup.missing", "MISSING");
+        e("setup.state.installed", "installed");
+        e("setup.state.not_installed", "not installed");
+        e("setup.ask", "Select components to install (e.g. 1 3 4), 'all', or Enter to cancel: ");
+        e("setup.nothing", "Nothing selected.");
+        e("setup.needs_alpine", "Alpine Linux will be installed first (the selected packages need it).");
+        e("setup.size_warn", "Up to about %s will be downloaded. Continue? [y/N]: ");
+        e("setup.no_proot", "proot is not bundled for this CPU (%s). Alpine cannot run on this phone with this build.");
+        e("setup.done", "Done.");
+        e("setup.failed", "Setup failed: %s");
+        e("setup.perm_hint", "File access is missing: grant it in the sidebar > Settings.");
+
+        e("alp.fetch_index", "Checking the latest Alpine release...");
+        e("alp.download", "Downloading %s (%s)...");
+        e("alp.verify", "Verifying checksum...");
+        e("alp.extract", "Extracting (this can take a minute)...");
+        e("alp.configure", "Configuring...");
+        e("alp.test", "Testing proot...");
+        e("alp.test_retry", "Retrying with seccomp disabled...");
+        e("alp.ok", "Alpine Linux %s is ready.");
+        e("alp.fail_checksum", "Checksum mismatch: the download is corrupt.");
+        e("alp.fail_test", "proot could not start Alpine. See the diagnostic log (Settings > View diagnostic log).");
+        e("alp.no_network", "Cannot reach the Alpine server: %s");
+        e("alp.not_installed_cmd", "Alpine is not installed. Run droidmux-setup-components first.");
+        e("setup.comp.alpine", "Alpine Linux (base system)");
+        e("setup.comp.python", "python3 + pip");
+        e("setup.item", "  %d) %s  [%s]");
+        e("setup.installing_pkgs", "Installing packages: %s");
+        e("setup.pkgs_failed", "apk exited with code %d. Check the output above and the network connection.");
+        e("dm.unknown_option", "Unknown option: %s");
+        e("winget.mapped", "%s -> %s");
+        e("winget.python_hint", "python and pip are now available.");
+        e("winget.bad_name", "Invalid package name: %s");
+        e("winget.usage", "Usage: winget install|uninstall|search|list|upgrade <name>");
+    }
+
+    private I18n() {
+    }
+
+    static synchronized void init(Context c) {
+        dir = new File(c.getFilesDir(), "lang");
+        dir.mkdirs();
+        sp = c.getSharedPreferences("droidmux", Context.MODE_PRIVATE);
+        load(sp.getString("lang", "en"));
+    }
+
+    private static void load(String wanted) {
+        code = "en";
+        cur = Collections.emptyMap();
+        if ("en".equals(wanted)) return;
+        File f = new File(dir, wanted + ".json");
+        if (!f.isFile()) return;
+        try {
+            Lang l = new Lang();
+            Map<String, String> m = parse(readFile(f), l);
+            cur = m;
+            code = l.code;
+        } catch (IOException ignored) {
+            // fall back to English
+        }
+    }
+
+    static String t(String key, Object... args) {
+        String s = cur.get(key);
+        if (s == null) s = EN.get(key);
+        if (s == null) s = key;
+        if (args.length == 0) return s;
+        try {
+            return String.format(Locale.US, s, args);
+        } catch (RuntimeException e) {
+            return s;
+        }
+    }
+
+    static String currentCode() {
+        return code;
+    }
+
+    static List<Lang> installed() {
+        List<Lang> out = new ArrayList<>();
+        Lang en = new Lang();
+        en.code = "en";
+        en.name = "English (default)";
+        out.add(en);
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files != null) {
+            List<Lang> extra = new ArrayList<>();
+            for (File f : files) {
+                if (!f.getName().endsWith(".json")) continue;
+                try {
+                    Lang l = new Lang();
+                    parse(readFile(f), l);
+                    extra.add(l);
+                } catch (IOException ignored) {
+                    // skip broken file
+                }
+            }
+            Collections.sort(extra, new Comparator<Lang>() {
+                @Override
+                public int compare(Lang a, Lang b) {
+                    return a.code.compareTo(b.code);
+                }
+            });
+            out.addAll(extra);
+        }
+        return out;
+    }
+
+    static synchronized boolean set(String wanted) {
+        for (Lang l : installed()) {
+            if (l.code.equals(wanted)) {
+                sp.edit().putString("lang", wanted).apply();
+                load(wanted);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Validates and installs a language file; throws IOException with a readable reason. */
+    static synchronized Lang install(String text, int[] unknownAndMissing) throws IOException {
+        Lang l = new Lang();
+        Map<String, String> m = parse(text, l);
+        if (l.code.equals("en")) throw new IOException("the code 'en' is reserved for the built-in English");
+        int unknown = 0;
+        for (String k : m.keySet()) if (!EN.containsKey(k)) unknown++;
+        int missing = 0;
+        for (String k : EN.keySet()) if (!m.containsKey(k)) missing++;
+        if (unknownAndMissing != null && unknownAndMissing.length >= 2) {
+            unknownAndMissing[0] = unknown;
+            unknownAndMissing[1] = missing;
+        }
+        if (unknown == m.size()) throw new IOException("none of the keys are known; start from the template (droidmux-setup-lang --template)");
+        File f = new File(dir, l.code + ".json");
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+        return l;
+    }
+
+    static synchronized boolean remove(String wanted) throws IOException {
+        if (wanted.equals("en")) throw new IOException("English is built in");
+        File f = new File(dir, wanted + ".json");
+        if (!f.isFile()) return false;
+        if (wanted.equals(code)) set("en");
+        return f.delete();
+    }
+
+    private static Map<String, String> parse(String text, Lang out) throws IOException {
+        if (text.length() > 512 * 1024) throw new IOException("file is larger than 512 KB");
+        try {
+            JSONObject o = new JSONObject(text);
+            String c = o.optString("code", "").trim();
+            String n = o.optString("name", "").trim();
+            if (!c.matches("[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")) throw new IOException("'code' must look like id or pt-BR");
+            if (n.isEmpty() || n.length() > 40) throw new IOException("'name' is missing or longer than 40 characters");
+            JSONObject s = o.optJSONObject("strings");
+            if (s == null) throw new IOException("'strings' object is missing");
+            Map<String, String> m = new LinkedHashMap<>();
+            Iterator<String> it = s.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = s.get(k);
+                if (!(v instanceof String)) throw new IOException("value of '" + k + "' is not a string");
+                m.put(k, (String) v);
+            }
+            out.code = c;
+            out.name = n;
+            return m;
+        } catch (JSONException e) {
+            throw new IOException("not valid JSON (" + e.getMessage() + ")");
+        }
+    }
+
+    static String templateJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("code", "xx");
+            o.put("name", "My language");
+            JSONObject s = new JSONObject();
+            for (Map.Entry<String, String> e : EN.entrySet()) s.put(e.getKey(), e.getValue());
+            o.put("strings", s);
+            return o.toString(2);
+        } catch (JSONException e) {
+            return "{}";
+        }
+    }
+
+    private static String readFile(File f) throws IOException {
+        if (f.length() > 512 * 1024) throw new IOException("file is larger than 512 KB");
+        byte[] buf = new byte[(int) f.length()];
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            int n = 0, r;
+            while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+        }
+        return new String(buf, StandardCharsets.UTF_8);
+    }
+
+    static String readText(File f) throws IOException {
+        return readFile(f);
+    }
+
+    static java.util.Set<String> knownKeys() {
+        return EN.keySet();
+    }
+}

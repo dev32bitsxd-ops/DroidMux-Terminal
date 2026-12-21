@@ -8,6 +8,7 @@ final class Prefs {
     static final String CMD = "cmd";
     static final String PS = "ps";
     static final String LINUX = "linux";
+    static final String ALPINE = "alpine";
 
     private final SharedPreferences sp;
 
@@ -45,5 +46,14 @@ final class Prefs {
 
     void setPermAsked(boolean v) {
         sp.edit().putBoolean("perm_asked", v).apply();
+    }
+
+    /** Set when proot only starts with seccomp disabled on this phone (found by the proot self-test). */
+    boolean prootNoSeccomp() {
+        return sp.getBoolean("proot_no_seccomp", false);
+    }
+
+    void setProotNoSeccomp(boolean v) {
+        sp.edit().putBoolean("proot_no_seccomp", v).apply();
     }
 }

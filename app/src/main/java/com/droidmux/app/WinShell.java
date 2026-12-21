@@ -20,8 +20,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,7 +69,9 @@ final class WinShell implements VirtualShell {
     private volatile boolean busy;
     private volatile boolean cancel;
     private volatile boolean exiting;
-    private boolean extRunning;
+    private volatile BlockingQueue<String> inputQ;
+    private volatile String promptOverride;
+    private static final String CANCEL = new String("\0cancel");
     private PtyProcess child;
     private volatile int lastChildByte = '\n';
     private final StringBuilder out = new StringBuilder();
@@ -90,16 +95,16 @@ final class WinShell implements VirtualShell {
             // PowerShell blue, like the real thing.
             b.append("\033]11;#012456\007\033]10;#EEEDF0\007");
             b.append("\033[2J\033[H");
-            b.append("DroidMux PowerShell (dasar)\r\n");
-            b.append("Hanya sebagian cmdlet. Variabel, pipe, dan skrip .ps1 belum ada.\r\n");
+            b.append(I18n.t("sh.banner.ps1")).append("\r\n");
+            b.append(I18n.t("sh.banner.ps2")).append("\r\n");
         } else {
-            b.append("DroidMux Terminal [Versi ").append(BuildConfig.VERSION_NAME).append("]\r\n");
-            b.append("Gaya Command Prompt di atas shell Android.\r\n");
+            b.append(I18n.t("sh.banner.cmd1", BuildConfig.VERSION_NAME)).append("\r\n");
+            b.append(I18n.t("sh.banner.cmd2")).append("\r\n");
         }
-        b.append("C:\\ = penyimpanan HP, D:\\ = folder rumah DroidMux. Ketik help untuk bantuan.\r\n");
+        b.append(I18n.t("sh.banner.drives")).append("\r\n");
         if (!WinFs.cRoot().canRead() || WinFs.cRoot().list() == null) {
-            b.append("\r\nPERHATIAN: izin akses semua file belum diberikan, C:\\ tidak bisa dibaca.\r\n");
-            b.append("Buka sidebar > Pengaturan > Beri akses semua file.\r\n");
+            b.append("\r\n").append(I18n.t("sh.banner.noperm1")).append("\r\n");
+            b.append(I18n.t("sh.banner.noperm2")).append("\r\n");
         }
         b.append("\r\n");
         send(b.toString());
@@ -130,7 +135,7 @@ final class WinShell implements VirtualShell {
             c.write(data, offset, count);
             return;
         }
-        if (busy) {
+        if (busy && inputQ == null) {
             for (int i = 0; i < count; i++) {
                 if (data[offset + i] == 3) {
                     cancel = true;
@@ -141,7 +146,7 @@ final class WinShell implements VirtualShell {
         }
         for (int i = 0; i < count; i++) {
             feed(data[offset + i] & 0xFF);
-            if (busy) return; // a command was started; ignore the rest of this chunk
+            if (busy && inputQ == null) return; // a command was started; ignore the rest of this chunk
         }
     }
 
@@ -208,13 +213,21 @@ final class WinShell implements VirtualShell {
                         redraw();
                     }
                     break;
-                case 0x03:
+                case 0x03: {
                     send("^C\r\n");
                     line.setLength(0);
                     cursor = 0;
                     curRow = 0;
+                    BlockingQueue<String> q = inputQ;
+                    if (q != null) {
+                        cancel = true;
+                        promptOverride = null;
+                        q.offer(CANCEL);
+                        break;
+                    }
                     redraw();
                     break;
+                }
                 case 0x01:
                     cursor = 0;
                     redraw();
@@ -312,6 +325,8 @@ final class WinShell implements VirtualShell {
     }
 
     private String prompt() {
+        String po = promptOverride;
+        if (po != null) return po;
         String p = WinFs.display(ctx, cwd);
         return mode == Mode.POWERSHELL ? "PS " + p + "> " : p + ">";
     }
@@ -341,6 +356,12 @@ final class WinShell implements VirtualShell {
         curRow = 0;
         escState = 0;
         send("\r\n");
+        BlockingQueue<String> q = inputQ;
+        if (q != null) {
+            promptOverride = null;
+            q.offer(cmd);
+            return;
+        }
         String trimmed = cmd.trim();
         if (!trimmed.isEmpty()) {
             if (history.isEmpty() || !history.get(history.size() - 1).equals(trimmed)) history.add(trimmed);
@@ -364,14 +385,10 @@ final class WinShell implements VirtualShell {
                         else runCmd(run);
                     } catch (Throwable t) {
                         DLog.e("cmd", "failed: " + run, t);
-                        p("Kesalahan: " + (t.getMessage() == null ? t.toString() : t.getMessage()));
+                        p(I18n.t("err.generic", t.getMessage() == null ? t.toString() : t.getMessage()));
                     } finally {
                         flush();
-                        boolean ext;
-                        synchronized (lock) {
-                            ext = extRunning;
-                        }
-                        if (!ext) finishCommand();
+                        finishCommand();
                     }
                 }
             });
@@ -420,6 +437,9 @@ final class WinShell implements VirtualShell {
         }
         if (first && dirPart.isEmpty()) {
             for (String n : mode == Mode.CMD ? CMD_NAMES : PS_NAMES) {
+                if (n.regionMatches(true, 0, prefix, 0, prefix.length())) cands.add(n);
+            }
+            for (String n : DmCommands.NAMES) {
                 if (n.regionMatches(true, 0, prefix, 0, prefix.length())) cands.add(n);
             }
         }
@@ -505,7 +525,7 @@ final class WinShell implements VirtualShell {
     private void runCmd(String line) throws IOException {
         if (line.matches("(?i)[a-z]:")) {
             File root = WinFs.driveRoot(ctx, line.charAt(0));
-            if (root == null) p("Sistem tidak dapat menemukan drive yang ditentukan.");
+            if (root == null) p(I18n.t("err.drive"));
             else cwd = root;
             return;
         }
@@ -566,7 +586,7 @@ final class WinShell implements VirtualShell {
                 break;
             case "ver":
                 p("");
-                p("DroidMux Terminal [Versi " + BuildConfig.VERSION_NAME + "]");
+                p(I18n.t("sh.banner.cmd1", BuildConfig.VERSION_NAME));
                 break;
             case "whoami":
                 p(System.getProperty("user.name", "user"));
@@ -575,10 +595,10 @@ final class WinShell implements VirtualShell {
                 p(Build.MODEL);
                 break;
             case "date":
-                p("Tanggal sekarang: " + WinFs.fmtDate(System.currentTimeMillis()));
+                p(I18n.t("date.now", WinFs.fmtDate(System.currentTimeMillis())));
                 break;
             case "time":
-                p("Waktu sekarang: " + WinFs.fmtTime(System.currentTimeMillis()));
+                p(I18n.t("time.now", WinFs.fmtTime(System.currentTimeMillis())));
                 break;
             case "set": {
                 Map<String, String> env = new HashMap<>(System.getenv());
@@ -592,15 +612,15 @@ final class WinShell implements VirtualShell {
                 break;
             }
             case "where":
-                if (args.isEmpty()) p("PETUNJUK: where <perintah>");
-                else runExternal("command -v " + shq(args.get(0)));
+                if (args.isEmpty()) p(I18n.t("where.usage"));
+                else runAndroid("command -v " + shq(args.get(0)));
                 break;
             case "tasklist":
-                runExternal("ps -A");
+                runAndroid("ps -A");
                 break;
             case "ping":
-                if (args.isEmpty() || line.contains(" -c")) runExternal(line);
-                else runExternal("ping -c 4 " + line.substring(4).trim());
+                if (args.isEmpty() || line.contains(" -c")) runAndroid(line);
+                else runAndroid("ping -c 4 " + line.substring(4).trim());
                 break;
             case "help":
                 helpCmd();
@@ -617,7 +637,8 @@ final class WinShell implements VirtualShell {
                 host.exit(0);
                 break;
             default:
-                runExternal(line);
+                if (DmCommands.handles(t.get(0))) dm(t.get(0), args);
+                else runExternal(line);
         }
     }
 
@@ -642,7 +663,7 @@ final class WinShell implements VirtualShell {
         }
         File d = WinFs.resolve(ctx, cwd, join(a));
         if (!d.isDirectory()) {
-            p("Sistem tidak dapat menemukan path yang ditentukan.");
+            p(I18n.t("err.path"));
             return;
         }
         cwd = d;
@@ -665,7 +686,7 @@ final class WinShell implements VirtualShell {
         if (a.isEmpty() || !WinFs.hasWildcard(a.get(0))) {
             File d = targets.get(0);
             if (!d.exists()) {
-                p("Berkas tidak ditemukan");
+                p(I18n.t("err.file_not_found"));
                 return;
             }
             if (d.isDirectory()) {
@@ -675,7 +696,7 @@ final class WinShell implements VirtualShell {
         }
         long files = 0, bytes = 0;
         if (!bare) {
-            p(" Isi direktori " + WinFs.display(ctx, targets.isEmpty() ? cwd : targets.get(0).getParentFile()));
+            p(I18n.t("dir.of", WinFs.display(ctx, targets.isEmpty() ? cwd : targets.get(0).getParentFile())));
             p("");
         }
         for (File f : targets) {
@@ -690,14 +711,14 @@ final class WinShell implements VirtualShell {
             }
         }
         if (!bare) {
-            p(String.format("%16s File %,15d byte", files, bytes));
+            p(String.format(Locale.US, "%16s %s %,15d %s", files, I18n.t("dir.files_label"), bytes, I18n.t("dir.bytes")));
         }
-        if (targets.isEmpty()) p("Berkas tidak ditemukan");
+        if (targets.isEmpty()) p(I18n.t("err.file_not_found"));
     }
 
     private void dirOne(File d, boolean bare, boolean recurse, long[] total) {
         if (!bare) {
-            p(" Isi direktori " + WinFs.display(ctx, d));
+            p(I18n.t("dir.of", WinFs.display(ctx, d)));
             p("");
             dirLine(d, ".");
             File par = d.getParentFile();
@@ -722,8 +743,8 @@ final class WinShell implements VirtualShell {
         total[1] += bytes;
         total[2] += dirs;
         if (!bare) {
-            p(String.format("%16s File %,15d byte", files, bytes));
-            p(String.format("%16s Dir", dirs));
+            p(String.format(Locale.US, "%16s %s %,15d %s", files, I18n.t("dir.files_label"), bytes, I18n.t("dir.bytes")));
+            p(String.format(Locale.US, "%16s %s", dirs, I18n.t("dir.dirs_label")));
             p("");
         }
         if (recurse) {
@@ -746,11 +767,11 @@ final class WinShell implements VirtualShell {
     private void catFile(String arg) throws IOException {
         for (File f : WinFs.expand(ctx, cwd, arg)) {
             if (!f.isFile()) {
-                p("Sistem tidak dapat menemukan berkas yang ditentukan: " + arg);
+                p(I18n.t("err.not_a_file", arg));
                 continue;
             }
             if (f.length() > 1024 * 1024) {
-                p("Berkas lebih dari 1 MB, tidak ditampilkan. Pakai: head, tail, atau less.");
+                p(I18n.t("err.too_big"));
                 continue;
             }
             byte[] buf = new byte[(int) f.length()];
@@ -766,8 +787,8 @@ final class WinShell implements VirtualShell {
 
     private void makeDir(String arg) throws IOException {
         File d = WinFs.resolve(ctx, cwd, arg);
-        if (d.exists()) p("Subdirektori atau berkas " + arg + " sudah ada.");
-        else if (!d.mkdirs()) p("Tidak bisa membuat folder: " + arg);
+        if (d.exists()) p(I18n.t("err.exists", arg));
+        else if (!d.mkdirs()) p(I18n.t("err.mkdir_failed", arg));
     }
 
     private void writeText(File f, String text, boolean append) throws IOException {
@@ -781,13 +802,13 @@ final class WinShell implements VirtualShell {
         for (String a : nonSwitch(args)) {
             File d = WinFs.resolve(ctx, cwd, a);
             if (!d.isDirectory()) {
-                p("Nama direktori tidak valid: " + a);
+                p(I18n.t("err.invalid_dir", a));
                 continue;
             }
             if (!recurse) {
                 String[] kids = d.list();
                 if (kids != null && kids.length > 0) {
-                    p("Direktori tidak kosong: " + a);
+                    p(I18n.t("err.not_empty", a));
                     continue;
                 }
             }
@@ -805,27 +826,27 @@ final class WinShell implements VirtualShell {
                     n++;
                 }
             }
-            if (n == 0) p("Tidak ditemukan: " + a);
+            if (n == 0) p(I18n.t("err.no_match", a));
         }
     }
 
     private void trash(File f) {
         if (WinFs.isProtected(ctx, f)) {
-            p("Akses ditolak (dilindungi): " + WinFs.display(ctx, f));
+            p(I18n.t("err.denied", WinFs.display(ctx, f)));
             return;
         }
         try {
             String id = Trash.moveToTrash(ctx, f);
             DLog.i("trash", "moved " + f + " -> " + id);
-            p("Dipindahkan ke Tempat Sampah: " + f.getName() + "  (pulihkan: restore " + id + ")");
+            p(I18n.t("trash.moved", f.getName(), id));
         } catch (IOException e) {
-            p("Gagal: " + e.getMessage());
+            p(I18n.t("trash.failed", e.getMessage()));
         }
     }
 
     private void cmdCopyMove(List<String> a, boolean move) throws IOException {
         if (a.size() < 2) {
-            p("Sintaks perintah tidak benar. Pakai: " + (move ? "move" : "copy") + " <sumber> <tujuan>");
+            p(I18n.t(move ? "move.usage" : "copy.usage"));
             return;
         }
         File dst = WinFs.resolve(ctx, cwd, a.get(1));
@@ -835,12 +856,12 @@ final class WinShell implements VirtualShell {
             if (!src.exists()) continue;
             File target = dst.isDirectory() ? new File(dst, src.getName()) : dst;
             if (target.exists() && target.isFile()) {
-                p("Berkas sudah ada, tidak ditimpa: " + target.getName());
+                p(I18n.t("err.exists_skip", target.getName()));
                 continue;
             }
             if (move) {
                 if (WinFs.isProtected(ctx, src)) {
-                    p("Akses ditolak (dilindungi): " + src.getName());
+                    p(I18n.t("err.denied", src.getName()));
                     continue;
                 }
                 if (!src.renameTo(target)) {
@@ -852,69 +873,60 @@ final class WinShell implements VirtualShell {
             }
             n++;
         }
-        p(String.format("%16d berkas %s.", n, move ? "dipindahkan" : "disalin"));
+        p(String.format(Locale.US, "%16s", I18n.t(move ? "move.done" : "copy.done", n)));
     }
 
     private void cmdRename(List<String> a) throws IOException {
         if (a.size() < 2) {
-            p("Sintaks perintah tidak benar. Pakai: ren <berkas> <nama baru>");
+            p(I18n.t("ren.usage"));
             return;
         }
         File src = WinFs.resolve(ctx, cwd, a.get(0));
         if (!src.exists()) {
-            p("Sistem tidak dapat menemukan berkas yang ditentukan.");
+            p(I18n.t("err.not_a_file", a.get(0)));
             return;
         }
         File dst = new File(src.getParentFile(), a.get(1));
-        if (dst.exists()) p("Nama sudah dipakai: " + a.get(1));
-        else if (!src.renameTo(dst)) p("Gagal mengganti nama.");
+        if (dst.exists()) p(I18n.t("err.name_used", a.get(1)));
+        else if (!src.renameTo(dst)) p(I18n.t("err.rename_failed"));
     }
 
     private void cmdTrash(List<String> args) {
         if (hasSwitch(args, 'e')) {
-            p("Mengosongkan: " + Trash.empty(ctx) + " item dihapus permanen.");
+            p(I18n.t("trash.emptied", Trash.empty(ctx)));
             return;
         }
         List<Trash.Item> items = Trash.list(ctx);
         if (items.isEmpty()) {
-            p("Tempat Sampah kosong.");
+            p(I18n.t("trash.list_empty"));
             return;
         }
         for (Trash.Item it : items) {
             p(it.id + "  " + WinFs.fmtDate(it.time) + " " + WinFs.fmtTime(it.time) + "  " + it.originalPath);
         }
         p("");
-        p("Pulihkan: restore <id>     Kosongkan: trash /e");
+        p(I18n.t("trash.hint"));
     }
 
     private void cmdRestore(List<String> args) {
         if (args.isEmpty()) {
-            p("Pakai: restore <id>   (lihat id dengan: trash)");
+            p(I18n.t("restore.usage"));
             return;
         }
         Trash.Item it = Trash.find(ctx, args.get(0));
         if (it == null) {
-            p("Id tidak ditemukan: " + args.get(0));
+            p(I18n.t("restore.not_found", args.get(0)));
             return;
         }
         try {
-            p("Dipulihkan ke: " + Trash.restore(it));
+            p(I18n.t("restore.done", Trash.restore(it)));
         } catch (IOException e) {
-            p("Gagal memulihkan: " + e.getMessage());
+            p(I18n.t("restore.failed", e.getMessage()));
         }
     }
 
     private void helpCmd() {
-        p("Perintah bawaan (gaya Command Prompt):");
-        p("  DIR [path] [/b] [/s]      CD [path]       CLS         ECHO teks [> file]");
-        p("  TYPE file                 MKDIR/MD dir    RMDIR/RD dir [/s]");
-        p("  DEL file (boleh * ?)      COPY src dst    MOVE src dst   REN file baru");
-        p("  VER  DATE  TIME  WHOAMI  HOSTNAME  SET  WHERE  TASKLIST  EXIT");
-        p("  TRASH [/e]                RESTORE id      C:  D:  (pindah drive)");
-        p("");
-        p("DEL dan RMDIR memindahkan ke Tempat Sampah, bukan menghapus permanen.");
-        p("Perintah lain (ls, python, nano, ping, ...) dijalankan oleh shell Android.");
-        p("C:\\ = penyimpanan HP (/storage/emulated/0), D:\\ = folder rumah DroidMux.");
+        p(I18n.t("help.cmd"));
     }
 
     // ------------------------------------------------------------------ PowerShell (basic)
@@ -947,7 +959,7 @@ final class WinShell implements VirtualShell {
     private void runPs(String line) throws IOException {
         if (line.matches("(?i)[a-z]:")) {
             File root = WinFs.driveRoot(ctx, line.charAt(0));
-            if (root == null) p("Drive tidak ditemukan.");
+            if (root == null) p(I18n.t("err.drive"));
             else cwd = root;
             return;
         }
@@ -955,7 +967,8 @@ final class WinShell implements VirtualShell {
         String name = t.get(0).toLowerCase(Locale.ROOT);
         String canon = PS_ALIAS.get(name);
         if (canon == null) {
-            runExternal(line);
+            if (DmCommands.handles(t.get(0))) dm(t.get(0), new ArrayList<>(t.subList(1, t.size())));
+            else runExternal(line);
             return;
         }
         List<String> rest = new ArrayList<>(t.subList(1, t.size()));
@@ -971,7 +984,7 @@ final class WinShell implements VirtualShell {
                 }
                 File d = WinFs.resolve(ctx, cwd, pos.get(0));
                 if (d.isDirectory()) cwd = d;
-                else p("Tidak dapat menemukan path '" + pos.get(0) + "' karena tidak ada.");
+                else p(I18n.t("err.ps_path", pos.get(0)));
                 break;
             }
             case "get-location":
@@ -995,9 +1008,9 @@ final class WinShell implements VirtualShell {
                 for (String a : psPositional(rest, "path", "literalpath")) {
                     for (File f : WinFs.expand(ctx, cwd, a)) {
                         if (!f.exists()) {
-                            p("Tidak dapat menemukan path '" + a + "' karena tidak ada.");
+                            p(I18n.t("err.ps_path", a));
                         } else if (f.isDirectory() && !recurse && f.list() != null && f.list().length > 0) {
-                            p("Folder '" + f.getName() + "' tidak kosong. Tambahkan -Recurse untuk menghapusnya.");
+                            p(I18n.t("err.ps_notempty", f.getName()));
                         } else {
                             trash(f);
                         }
@@ -1019,7 +1032,7 @@ final class WinShell implements VirtualShell {
                 p(join(psPositional(rest, "object")));
                 break;
             case "get-process":
-                runExternal("ps -A");
+                runAndroid("ps -A");
                 break;
             case "get-date":
                 p(WinFs.fmtDate(System.currentTimeMillis()) + " " + WinFs.fmtTime(System.currentTimeMillis()));
@@ -1078,13 +1091,13 @@ final class WinShell implements VirtualShell {
         File base = pos.isEmpty() ? cwd : WinFs.resolve(ctx, cwd, pos.get(0));
         File target = nm != null ? new File(base, nm) : base;
         if (target.exists()) {
-            p("Item dengan nama '" + target.getName() + "' sudah ada.");
+            p(I18n.t("err.ps_exists", target.getName()));
         } else if (dir) {
-            if (!target.mkdirs()) p("Gagal membuat folder.");
+            if (!target.mkdirs()) p(I18n.t("err.create_dir_failed"));
         } else {
             File par = target.getParentFile();
             if (par != null) par.mkdirs();
-            if (!target.createNewFile()) p("Gagal membuat berkas.");
+            if (!target.createNewFile()) p(I18n.t("err.create_file_failed"));
             String v = psValue(rest, "value");
             if (v != null) writeText(target, v, false);
         }
@@ -1097,7 +1110,7 @@ final class WinShell implements VirtualShell {
         List<File> targets = pos.isEmpty() ? Collections.singletonList(cwd) : WinFs.expand(ctx, cwd, pos.get(0));
         for (File d : targets) {
             if (!d.exists()) {
-                p("Tidak dapat menemukan path '" + d.getName() + "' karena tidak ada.");
+                p(I18n.t("err.ps_path", d.getName()));
             } else if (d.isDirectory()) {
                 psListDir(d, nameOnly, recurse);
             } else {
@@ -1110,10 +1123,10 @@ final class WinShell implements VirtualShell {
 
     private void psHeader(File d) {
         p("");
-        p("    Direktori: " + WinFs.display(ctx, d));
+        p(I18n.t("ps.directory", WinFs.display(ctx, d)));
         p("");
-        p("Mode           TanggalUbah      Ukuran Nama");
-        p("----           -----------      ------ ----");
+        p("Mode           LastWriteTime    Length Name");
+        p("----           -------------    ------ ----");
     }
 
     private void psRow(File f, boolean nameOnly) {
@@ -1140,14 +1153,7 @@ final class WinShell implements VirtualShell {
     }
 
     private void helpPs() {
-        p("Cmdlet yang tersedia (versi dasar):");
-        p("  Get-ChildItem (ls, dir, gci) [-Path] [-Recurse] [-Name]");
-        p("  Set-Location (cd, sl)   Get-Location (pwd)   Get-Content (cat, type)");
-        p("  Copy-Item (cp)   Move-Item (mv)   Remove-Item (rm, del) [-Recurse]");
-        p("  New-Item (ni) -ItemType Directory|File -Name x   mkdir   Rename-Item (ren)");
-        p("  Clear-Host (cls)   Write-Host (echo)   Get-Process (ps)   Get-Date   exit");
-        p("  trash   restore <id>");
-        p("Belum ada: variabel, pipe, skrip .ps1. Remove-Item memindahkan ke Tempat Sampah.");
+        p(I18n.t("help.ps"));
     }
 
     // ------------------------------------------------------------------ external programs
@@ -1172,17 +1178,51 @@ final class WinShell implements VirtualShell {
         return r;
     }
 
+    private static String firstWord(String raw) {
+        String t = raw.trim();
+        int i = 0;
+        while (i < t.length() && !Character.isWhitespace(t.charAt(i))) i++;
+        return t.substring(0, i);
+    }
+
+    /** Runs in Alpine when it is installed and has the command, otherwise in the Android shell. */
     private void runExternal(String raw) {
-        flush();
-        String cmdline = WinFs.convertPaths(ctx, raw);
-        DLog.i("exec", cmdline + "  (cwd " + cwd + ")");
-        lastChildByte = '\n';
-        synchronized (lock) {
-            extRunning = true;
+        if (AlpineManager.installed(ctx) && AlpineManager.prootAvailable(ctx)
+                && AlpineManager.hasCommand(ctx, firstWord(raw))) {
+            runInAlpine(raw);
+        } else {
+            runAndroid(raw);
         }
+    }
+
+    private void runInAlpine(String raw) {
+        String cmdline = WinFs.convertPathsAlpine(raw);
+        DLog.i("exec", "alpine: " + cmdline + "  (cwd " + cwd + ")");
+        runAlpineArgv(Arrays.asList("/bin/sh", "-c", cmdline));
+    }
+
+    private int runAlpineArgv(List<String> guest) {
+        List<String> argv = AlpineManager.command(ctx, AlpineManager.guestPath(ctx, cwd), guest);
+        String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
+        return runChild(argv.get(0), ctx.getFilesDir().getAbsolutePath(), argv, env);
+    }
+
+    private void runAndroid(String raw) {
+        String cmdline = WinFs.convertPaths(ctx, raw);
+        DLog.i("exec", "android: " + cmdline + "  (cwd " + cwd + ")");
+        runChild("/system/bin/sh", cwd.getAbsolutePath(), Arrays.asList("sh", "-c", cmdline), childEnv());
+    }
+
+    /** Runs a program on a real pseudo terminal and waits for it (worker thread). Returns the exit status or -1. */
+    private int runChild(String cmd, String workDir, List<String> argv, String[] env) {
+        flush();
+        lastChildByte = '\n';
+        final CountDownLatch done = new CountDownLatch(1);
+        final int[] status = {-1};
+        PtyProcess proc = null;
         try {
-            PtyProcess proc = PtyProcess.start("/system/bin/sh", cwd.getAbsolutePath(),
-                    new String[]{"sh", "-c", cmdline}, childEnv(), rows, cols, new PtyProcess.Listener() {
+            proc = PtyProcess.start(cmd, workDir, argv.toArray(new String[0]), env, rows, cols,
+                    new PtyProcess.Listener() {
                         @Override
                         public void onOutput(byte[] data, int length) {
                             lastChildByte = data[length - 1] & 0xFF;
@@ -1190,24 +1230,83 @@ final class WinShell implements VirtualShell {
                         }
 
                         @Override
-                        public void onExit(int status) {
-                            DLog.i("exec", "exit " + status);
-                            synchronized (lock) {
-                                extRunning = false;
-                                child = null;
-                            }
-                            finishCommand();
+                        public void onExit(int st) {
+                            status[0] = st;
+                            done.countDown();
                         }
                     });
-            synchronized (lock) {
-                if (extRunning) child = proc;
-            }
+            child = proc;
+            done.await();
         } catch (IOException | RuntimeException e) {
             DLog.e("exec", "start failed", e);
-            synchronized (lock) {
-                extRunning = false;
-            }
-            p("Gagal menjalankan perintah: " + e.getMessage());
+            p(I18n.t("err.start_failed", e.getMessage()));
+        } catch (InterruptedException e) {
+            if (proc != null) proc.kill();
+        } finally {
+            child = null;
         }
+        DLog.i("exec", "exit " + status[0]);
+        return status[0];
+    }
+
+    // ------------------------------------------------------------------ DroidMux commands
+
+    private String ask(String prompt) {
+        flush();
+        if (lastChildByte != '\n') {
+            send("\r\n");
+            lastChildByte = '\n';
+        }
+        BlockingQueue<String> q = new LinkedBlockingQueue<>();
+        promptOverride = prompt;
+        inputQ = q;
+        line.setLength(0);
+        cursor = 0;
+        curRow = 0;
+        redraw();
+        try {
+            String s = q.take();
+            return s == CANCEL ? null : s;
+        } catch (InterruptedException e) {
+            return null;
+        } finally {
+            inputQ = null;
+            promptOverride = null;
+        }
+    }
+
+    private void dm(String name, List<String> args) {
+        DmCommands.run(ctx, new DmCommands.Console() {
+            @Override
+            public void print(String s) {
+                p(s);
+            }
+
+            @Override
+            public void progress(String s) {
+                flush();
+                send("\r\033[2K" + s);
+            }
+
+            @Override
+            public String ask(String prompt) {
+                return WinShell.this.ask(prompt);
+            }
+
+            @Override
+            public boolean cancelled() {
+                return cancel;
+            }
+
+            @Override
+            public File cwd() {
+                return cwd;
+            }
+
+            @Override
+            public int runAlpine(List<String> guestArgv) {
+                return runAlpineArgv(guestArgv);
+            }
+        }, name, args);
     }
 }

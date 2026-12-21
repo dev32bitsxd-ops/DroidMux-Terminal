@@ -40,7 +40,11 @@ import com.termux.terminal.TextStyle;
 import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,9 +58,11 @@ public final class MainActivity extends Activity {
     /** Kept in statics so sessions survive the activity being recreated. */
     private static final ArrayList<TerminalSession> SESSIONS = new ArrayList<>();
     private static int counter;
+    private static final int REQ_PICK = 77;
 
     private Prefs prefs;
     private DrawerLayout drawer;
+    private LinearLayout sidebar;
     private TerminalView terminal;
     private LinearLayout sessionList;
     private Button btnCtrl;
@@ -71,6 +77,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         DLog.init(this);
+        I18n.init(this);
+        AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());
         prefs = new Prefs(this);
 
@@ -83,7 +91,8 @@ public final class MainActivity extends Activity {
         if (SESSIONS.isEmpty()) {
             Diagnostics.run(this);
             String d = prefs.defaultShell();
-            newSession(d.equals(Prefs.ASK) ? Prefs.CMD : d);
+            if (d.equals(Prefs.ASK) || (d.equals(Prefs.ALPINE) && !alpineReady())) d = Prefs.CMD;
+            newSession(d);
         } else {
             for (TerminalSession s : SESSIONS) s.updateTerminalSessionClient(sessionClient);
             switchTo(SESSIONS.get(SESSIONS.size() - 1));
@@ -91,18 +100,24 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (AppBridge.activity == this) AppBridge.activity = null;
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        AppBridge.activity = this;
         terminal.requestFocus();
         terminal.onScreenUpdated();
         if (!hasAllFiles() && !prefs.permAsked()) {
             prefs.setPermAsked(true);
             new AlertDialog.Builder(this, DIALOG_THEME)
-                    .setTitle("Izin akses file")
-                    .setMessage("DroidMux perlu akses semua file supaya C:\\ bisa membaca dan menulis penyimpanan HP "
-                            + "dan Tempat Sampah bisa bekerja. Izin ini bisa dicabut kapan saja di pengaturan Android.")
-                    .setPositiveButton("Beri izin", (d, w) -> requestAllFiles())
-                    .setNegativeButton("Nanti", null)
+                    .setTitle(I18n.t("app.permission.title"))
+                    .setMessage(I18n.t("app.permission.message"))
+                    .setPositiveButton(I18n.t("app.permission.grant"), (d, w) -> requestAllFiles())
+                    .setNegativeButton(I18n.t("app.permission.later"), null)
                     .show();
         }
     }
@@ -142,7 +157,8 @@ public final class MainActivity extends Activity {
 
         drawer.addView(content, new DrawerLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        drawer.addView(buildSidebar(), new DrawerLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.MATCH_PARENT,
+        sidebar = buildSidebar();
+        drawer.addView(sidebar, new DrawerLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.START));
         applyEdgeSwipe();
         setContentView(drawer);
@@ -268,14 +284,14 @@ public final class MainActivity extends Activity {
 
         LinearLayout btns = new LinearLayout(this);
         Button nb = new Button(this);
-        nb.setText("Sesi Baru");
+        nb.setText(I18n.t("side.new_session"));
         nb.setAllCaps(false);
         nb.setOnClickListener(v -> {
             drawer.closeDrawers();
             newSessionFromDefault();
         });
         Button kb = new Button(this);
-        kb.setText("Keyboard");
+        kb.setText(I18n.t("side.keyboard"));
         kb.setAllCaps(false);
         kb.setOnClickListener(v -> {
             drawer.closeDrawers();
@@ -289,15 +305,15 @@ public final class MainActivity extends Activity {
         div.setBackgroundColor(0xFF333333);
         side.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
-        side.addView(sideItem("Tempat Sampah", v -> {
+        side.addView(sideItem(I18n.t("side.trash"), v -> {
             drawer.closeDrawers();
             showTrash();
         }));
-        side.addView(sideItem("Linux (Alpine)", v -> {
+        side.addView(sideItem(I18n.t("side.alpine"), v -> {
             drawer.closeDrawers();
             showAlpine();
         }));
-        side.addView(sideItem("Pengaturan", v -> {
+        side.addView(sideItem(I18n.t("side.settings"), v -> {
             drawer.closeDrawers();
             showSettings();
         }));
@@ -323,7 +339,7 @@ public final class MainActivity extends Activity {
     private void sessionMenu(final TerminalSession s) {
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(s.mSessionName)
-                .setItems(new String[]{"Tutup sesi"}, (d, w) -> {
+                .setItems(new String[]{I18n.t("side.close_session")}, (d, w) -> {
                     DLog.i("session", "close " + s.mSessionName);
                     s.finishIfRunning();
                 })
@@ -347,14 +363,20 @@ public final class MainActivity extends Activity {
     private void newSessionFromDefault() {
         String d = prefs.defaultShell();
         if (d.equals(Prefs.ASK)) pickShell();
+        else if (d.equals(Prefs.ALPINE) && !alpineReady()) newSession(Prefs.CMD);
         else newSession(d);
     }
 
+    private boolean alpineReady() {
+        return AlpineManager.installed(this) && AlpineManager.prootAvailable(this);
+    }
+
     private void pickShell() {
-        final String[] labels = {"Command Prompt", "PowerShell (dasar)", "Linux (sh Android)"};
-        final String[] kinds = {Prefs.CMD, Prefs.PS, Prefs.LINUX};
+        final String[] labels = {I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
+                alpineReady() ? I18n.t("pick.alpine") : I18n.t("pick.alpine_missing")};
+        final String[] kinds = {Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE};
         new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle("Select the Shell you want to use.")
+                .setTitle(I18n.t("pick.title"))
                 .setItems(labels, (d, w) -> newSession(kinds[w]))
                 .show();
     }
@@ -376,10 +398,19 @@ public final class MainActivity extends Activity {
     }
 
     private void newSession(String kind) {
+        if (kind.equals(Prefs.ALPINE) && !alpineReady()) {
+            showAlpine();
+            return;
+        }
         counter++;
         TerminalSession s;
         String label;
-        if (kind.equals(Prefs.LINUX)) {
+        if (kind.equals(Prefs.ALPINE)) {
+            label = "Alpine " + counter;
+            List<String> argv = AlpineManager.command(this, "/root", new ArrayList<String>());
+            s = new TerminalSession(argv.get(0), getFilesDir().getAbsolutePath(), argv.toArray(new String[0]),
+                    AlpineManager.envArray(AlpineManager.hostEnv(this, prefs.prootNoSeccomp())), 2000, sessionClient);
+        } else if (kind.equals(Prefs.LINUX)) {
             label = "Linux " + counter;
             s = new TerminalSession("/system/bin/sh", WinFs.home(this).getAbsolutePath(), new String[]{"sh"},
                     linuxEnv(), 2000, sessionClient);
@@ -644,20 +675,24 @@ public final class MainActivity extends Activity {
     // ------------------------------------------------------------------ dialogs
 
     private void showAlpine() {
+        if (alpineReady()) {
+            newSession(Prefs.ALPINE);
+            return;
+        }
+        String msg = AlpineManager.prootAvailable(this) ? I18n.t("alpine.not_installed")
+                : I18n.t("alpine.no_proot", AlpineManager.cpuName());
         new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle("Linux (Alpine)")
-                .setMessage("Belum terpasang. Pemasangan Alpine lewat proot ada di build 2.\n\n"
-                        + "Sementara itu, pilih \"Linux (sh Android)\" di Sesi Baru untuk shell Android biasa. "
-                        + "Laporan diagnostik di Pengaturan > Lihat log sudah mengecek apakah HP ini cocok untuk proot.")
-                .setPositiveButton("OK", null)
+                .setTitle(I18n.t("alpine.title"))
+                .setMessage(msg)
+                .setPositiveButton(I18n.t("common.ok"), null)
                 .show();
     }
 
     private void showTrash() {
         final List<Trash.Item> items = Trash.list(this);
-        AlertDialog.Builder b = new AlertDialog.Builder(this, DIALOG_THEME).setTitle("Tempat Sampah");
+        AlertDialog.Builder b = new AlertDialog.Builder(this, DIALOG_THEME).setTitle(I18n.t("trash.title"));
         if (items.isEmpty()) {
-            b.setMessage("Kosong. File yang dihapus dengan del, rmdir, atau Remove-Item muncul di sini.");
+            b.setMessage(I18n.t("trash.empty_msg"));
         } else {
             String[] rows = new String[items.size()];
             for (int i = 0; i < rows.length; i++) {
@@ -665,18 +700,18 @@ public final class MainActivity extends Activity {
                 rows[i] = it.name + "\n" + it.originalPath;
             }
             b.setItems(rows, (d, w) -> trashItemMenu(items.get(w)));
-            b.setNeutralButton("Kosongkan", (d, w) -> new AlertDialog.Builder(MainActivity.this, DIALOG_THEME)
-                    .setTitle("Kosongkan Tempat Sampah?")
-                    .setMessage("Semua item dihapus permanen dan tidak bisa dipulihkan.")
-                    .setPositiveButton("Kosongkan", (d2, w2) -> {
+            b.setNeutralButton(I18n.t("trash.empty_button"), (d, w) -> new AlertDialog.Builder(MainActivity.this, DIALOG_THEME)
+                    .setTitle(I18n.t("trash.empty_confirm_title"))
+                    .setMessage(I18n.t("trash.empty_confirm"))
+                    .setPositiveButton(I18n.t("trash.empty_button"), (d2, w2) -> {
                         int n = Trash.empty(MainActivity.this);
                         DLog.i("trash", "emptied " + n);
-                        toast(n + " item dihapus permanen");
+                        toast(I18n.t("trash.emptied", n));
                     })
-                    .setNegativeButton("Batal", null)
+                    .setNegativeButton(I18n.t("common.cancel"), null)
                     .show());
         }
-        b.setPositiveButton("Tutup", null);
+        b.setPositiveButton(I18n.t("common.close"), null);
         b.show();
     }
 
@@ -684,21 +719,21 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(it.name)
                 .setMessage(it.originalPath)
-                .setPositiveButton("Pulihkan", (d, w) -> {
+                .setPositiveButton(I18n.t("trash.restore"), (d, w) -> {
                     try {
                         String to = Trash.restore(it);
                         DLog.i("trash", "restored " + to);
-                        toast("Dipulihkan: " + to);
+                        toast(I18n.t("trash.restored", to));
                     } catch (Exception e) {
                         DLog.e("trash", "restore failed", e);
-                        toast("Gagal memulihkan: " + e.getMessage());
+                        toast(I18n.t("trash.restore_failed", e.getMessage()));
                     }
                 })
-                .setNegativeButton("Hapus permanen", (d, w) -> {
+                .setNegativeButton(I18n.t("trash.delete_forever"), (d, w) -> {
                     Trash.deleteForever(it);
-                    toast("Dihapus permanen");
+                    toast(I18n.t("trash.deleted"));
                 })
-                .setNeutralButton("Batal", null)
+                .setNeutralButton(I18n.t("common.cancel"), null)
                 .show();
     }
 
@@ -714,7 +749,7 @@ public final class MainActivity extends Activity {
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView fl = new TextView(this);
-        fl.setText("Ukuran huruf");
+        fl.setText(I18n.t("set.font"));
         fl.setTextColor(0xFFEEEEEE);
         final TextView fv = new TextView(this);
         fv.setTextColor(GREEN);
@@ -741,12 +776,13 @@ public final class MainActivity extends Activity {
         box.addView(fontRow);
 
         TextView sl = new TextView(this);
-        sl.setText("Shell untuk Sesi Baru");
+        sl.setText(I18n.t("set.default_shell"));
         sl.setTextColor(0xFFEEEEEE);
         sl.setPadding(0, dp(14), 0, 0);
         box.addView(sl);
-        final String[] kinds = {Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX};
-        String[] names = {"Tanya setiap kali", "Command Prompt", "PowerShell (dasar)", "Linux (sh Android)"};
+        final String[] kinds = {Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE};
+        String[] names = {I18n.t("set.ask"), I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
+                I18n.t("pick.alpine")};
         Spinner sp = new Spinner(this);
         sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
         int sel = 0;
@@ -765,7 +801,7 @@ public final class MainActivity extends Activity {
         box.addView(sp);
 
         Switch edge = new Switch(this);
-        edge.setText("Buka sidebar dengan geser dari tepi kiri");
+        edge.setText(I18n.t("set.edge"));
         edge.setTextColor(0xFFEEEEEE);
         edge.setChecked(prefs.edgeSwipe());
         edge.setPadding(0, dp(14), 0, dp(6));
@@ -775,31 +811,61 @@ public final class MainActivity extends Activity {
         });
         box.addView(edge);
 
+        TextView ll = new TextView(this);
+        ll.setText(I18n.t("set.language") + "  (" + I18n.t("set.language_hint") + ")");
+        ll.setTextColor(0xFFEEEEEE);
+        ll.setPadding(0, dp(14), 0, 0);
+        box.addView(ll);
+        final List<I18n.Lang> langs = I18n.installed();
+        String[] lnames = new String[langs.size()];
+        int lsel = 0;
+        for (int i = 0; i < lnames.length; i++) {
+            lnames[i] = langs.get(i).name + " (" + langs.get(i).code + ")";
+            if (langs.get(i).code.equals(I18n.currentCode())) lsel = i;
+        }
+        Spinner lsp = new Spinner(this);
+        lsp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, lnames));
+        lsp.setSelection(lsel);
+        final int initial = lsel;
+        lsp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (pos == initial) return;
+                I18n.set(langs.get(pos).code);
+                onLanguageChanged();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        box.addView(lsp);
+
         Button perm = new Button(this);
         perm.setAllCaps(false);
-        perm.setText(hasAllFiles() ? "Akses semua file: sudah diberikan" : "Beri akses semua file");
+        perm.setText(hasAllFiles() ? I18n.t("set.allfiles_ok") : I18n.t("set.allfiles_grant"));
         perm.setOnClickListener(v -> requestAllFiles());
         box.addView(perm);
 
         Button log = new Button(this);
         log.setAllCaps(false);
-        log.setText("Lihat log diagnostik");
+        log.setText(I18n.t("set.log"));
         log.setOnClickListener(v -> showLog());
         box.addView(log);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle("Pengaturan")
+                .setTitle(I18n.t("set.title"))
                 .setView(sv)
-                .setPositiveButton("Tutup", null)
+                .setPositiveButton(I18n.t("common.close"), null)
                 .show();
     }
 
     private void showLog() {
         final String text = DLog.tail(40000);
         TextView tv = new TextView(this);
-        tv.setText(text.isEmpty() ? "(log kosong)" : text);
+        tv.setText(text.isEmpty() ? I18n.t("log.empty") : text);
         tv.setTextSize(10);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextColor(0xFFDDDDDD);
@@ -808,18 +874,62 @@ public final class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(tv);
         new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle("Log diagnostik")
+                .setTitle(I18n.t("log.title"))
                 .setView(sv)
-                .setPositiveButton("Tutup", null)
-                .setNeutralButton("Salin", (d, w) -> {
+                .setPositiveButton(I18n.t("common.close"), null)
+                .setNeutralButton(I18n.t("log.copy"), (d, w) -> {
                     ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DroidMux log", DLog.tail(200000)));
-                    toast("Log disalin");
+                    toast(I18n.t("log.copied"));
                 })
-                .setNegativeButton("Hapus", (d, w) -> {
+                .setNegativeButton(I18n.t("log.clear"), (d, w) -> {
                     DLog.clear();
-                    toast("Log dihapus");
+                    toast(I18n.t("log.cleared"));
                 })
                 .show();
+    }
+
+    // ------------------------------------------------------------------ language and file picker
+
+    /** Called (on the UI thread) after the language changed: rebuild the texts in the sidebar. */
+    void onLanguageChanged() {
+        drawer.removeView(sidebar);
+        sidebar = buildSidebar();
+        drawer.addView(sidebar, new DrawerLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.START));
+        refreshSessionList();
+    }
+
+    void openPicker() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_PICK);
+        } catch (Exception e) {
+            DLog.e("picker", "cannot open picker", e);
+            AppBridge.deliverPick(null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK) return;
+        String text = null;
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                if (in != null) {
+                    ByteArrayOutputStream o = new ByteArrayOutputStream();
+                    byte[] b = new byte[8192];
+                    int n;
+                    while ((n = in.read(b)) > 0 && o.size() <= 512 * 1024) o.write(b, 0, n);
+                    if (o.size() <= 512 * 1024) text = new String(o.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } catch (IOException | RuntimeException e) {
+                DLog.e("picker", "read failed", e);
+            }
+        }
+        AppBridge.deliverPick(text);
     }
 }

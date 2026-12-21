@@ -51,6 +51,11 @@ final class Diagnostics {
         StringBuilder sb = new StringBuilder();
         if (libs != null) for (File l : libs) sb.append(l.getName()).append(' ');
         DLog.i("diag", "native libs extracted: " + sb);
+        for (String n : new String[]{"libproot.so", "libproot-loader.so", "libtalloc.so"}) {
+            File f = new File(ctx.getApplicationInfo().nativeLibraryDir, n);
+            DLog.i("diag", "proot file " + n + ": exists=" + f.isFile() + " size=" + f.length()
+                    + " exec=" + f.canExecute());
+        }
         StructUtsname u = Os.uname();
         DLog.i("diag", "kernel: " + u.sysname + " " + u.release + " " + u.machine);
         for (String l : readLines("/proc/self/status")) {
@@ -60,7 +65,7 @@ final class Diagnostics {
         }
         DLog.i("diag", "selinux context: " + first("/proc/self/attr/current"));
         File yama = new File("/proc/sys/kernel/yama/ptrace_scope");
-        DLog.i("diag", "yama ptrace_scope: " + (yama.exists() ? first(yama.getPath()) : "(tidak ada)"));
+        DLog.i("diag", "yama ptrace_scope: " + (yama.exists() ? first(yama.getPath()) : "(none)"));
         DLog.i("diag", "storage: root=" + Environment.getExternalStorageDirectory() + " readable="
                 + (WinFs.cRoot().list() != null));
         DLog.i("diag", "shell: /system/bin/sh exists=" + new File("/system/bin/sh").exists()
@@ -99,7 +104,7 @@ final class Diagnostics {
 
     private static String first(String path) {
         String[] l = readLines(path);
-        return l.length == 0 ? "(kosong)" : l[0].trim();
+        return l.length == 0 ? "(empty)" : l[0].trim();
     }
 
     private static String[] readLines(String path) {
@@ -110,7 +115,7 @@ final class Diagnostics {
             while ((l = r.readLine()) != null) out.add(l);
             return out.toArray(new String[0]);
         } catch (Exception e) {
-            return new String[]{"(tidak terbaca: " + e.getMessage() + ")"};
+            return new String[]{"(unreadable: " + e.getMessage() + ")"};
         }
     }
 }

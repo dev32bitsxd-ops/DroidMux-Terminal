@@ -5,3 +5,4 @@ local.properties
 *.iml
 .cxx/
 dist/
+app/src/main/jniLibs/

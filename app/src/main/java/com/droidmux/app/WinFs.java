@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 
 /** Windows-style path handling: C:\ = shared storage, D:\ = DroidMux home folder. */
 final class WinFs {
-    private static final Locale ID = new Locale("id", "ID");
+    
     private static final SimpleDateFormat DATE = new SimpleDateFormat("dd/MM/yyyy", Locale.US);
     private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm", Locale.US);
     private static final Pattern WIN_PATH = Pattern.compile("(?<![A-Za-z0-9])([A-Za-z]):[\\\\/]([^\\s\"'|<>&;]*)");
@@ -79,7 +79,7 @@ final class WinFs {
         if (a.length() >= 2 && Character.isLetter(a.charAt(0)) && a.charAt(1) == ':') {
             char d = Character.toUpperCase(a.charAt(0));
             File root = driveRoot(c, d);
-            if (root == null) throw new IOException("Drive " + d + ": tidak ditemukan.");
+            if (root == null) throw new IOException(I18n.t("err.drive"));
             rest = a.substring(2);
             if (rest.startsWith("\\") || rest.startsWith("/") || rest.isEmpty()) base = root;
             else base = driveOf(c, cwd) == d ? cwd : root;
@@ -172,6 +172,21 @@ final class WinFs {
         return sb.toString();
     }
 
+    /** Like convertPaths, but for commands run in Alpine: C:\\ becomes /sdcard, D:\\ becomes /root. */
+    static String convertPathsAlpine(String line) {
+        Matcher m = WIN_PATH.matcher(line);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            char d = Character.toLowerCase(m.group(1).charAt(0));
+            String rep = m.group();
+            if (d == 'c') rep = "/sdcard/" + m.group(2).replace('\\', '/');
+            else if (d == 'd') rep = "/root/" + m.group(2).replace('\\', '/');
+            m.appendReplacement(sb, Matcher.quoteReplacement(rep));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
     static String fmtDate(long t) {
         return DATE.format(new Date(t));
     }
@@ -181,12 +196,12 @@ final class WinFs {
     }
 
     static String fmtNum(long n) {
-        return String.format(ID, "%,d", n);
+        return String.format(Locale.US, "%,d", n);
     }
 
     static void copyTree(File src, File dst) throws IOException {
         if (src.isDirectory()) {
-            if (!dst.exists() && !dst.mkdirs()) throw new IOException("Tidak bisa membuat folder: " + dst);
+            if (!dst.exists() && !dst.mkdirs()) throw new IOException(I18n.t("err.mkdir_failed", dst));
             File[] kids = src.listFiles();
             if (kids != null) for (File k : kids) copyTree(k, new File(dst, k.getName()));
         } else {
