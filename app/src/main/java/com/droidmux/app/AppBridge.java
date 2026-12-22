@@ -35,6 +35,17 @@ final class AppBridge {
         PICK.offer(text == null ? "" : text);
     }
 
+    static void openBatterySettings() {
+        final MainActivity a = activity;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                a.openBatterySettings();
+            }
+        });
+    }
+
     static void openApiSession() {
         final MainActivity a = activity;
         if (a == null) return;

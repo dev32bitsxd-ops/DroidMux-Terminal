@@ -23,6 +23,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -78,6 +80,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         DLog.init(this);
         I18n.init(this);
+        if (new Prefs(this).keepAlive()) KeepAliveService.start(this);
         AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());
         prefs = new Prefs(this);
@@ -907,6 +910,55 @@ public final class MainActivity extends Activity {
         });
         box.addView(lsp);
 
+        addCheck(box, I18n.t("set.keepalive"), prefs.keepAlive(), new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.setKeepAlive(on);
+                if (on) KeepAliveService.start(MainActivity.this);
+                else KeepAliveService.stop(MainActivity.this);
+            }
+        });
+        addCheck(box, I18n.t("set.thermal"), prefs.thermalEnabled(), new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.setThermalEnabled(on);
+                if (on && prefs.keepAlive()) ThermalGuard.start(MainActivity.this);
+                if (!on) ThermalGuard.stop();
+            }
+        });
+        addPreset(box, I18n.t("set.temp"), new int[]{40, 42, 43, 44, 45, 46, 48, 50}, prefs.tempLimit(),
+                new IntSetter() {
+                    @Override
+                    public void set(int v) {
+                        prefs.setTempLimit(v);
+                    }
+                });
+        addPreset(box, I18n.t("set.mem"), new int[]{5, 10, 15, 20, 25, 30}, prefs.memMinPct(), new IntSetter() {
+            @Override
+            public void set(int v) {
+                prefs.setMemMinPct(v);
+            }
+        });
+        addPreset(box, I18n.t("set.bat"), new int[]{5, 10, 15, 20, 30}, prefs.batMinPct(), new IntSetter() {
+            @Override
+            public void set(int v) {
+                prefs.setBatMinPct(v);
+            }
+        });
+        Button bg = new Button(this);
+        bg.setAllCaps(false);
+        bg.setText(I18n.t("set.allow_bg"));
+        bg.setOnClickListener(v -> openBatterySettings());
+        box.addView(bg);
+        Button rs = new Button(this);
+        rs.setAllCaps(false);
+        rs.setText(I18n.t("set.resume"));
+        rs.setOnClickListener(v -> {
+            ThermalGuard.resumeNow();
+            toast(I18n.t("thermal.resumed"));
+        });
+        box.addView(rs);
+
         Button perm = new Button(this);
         perm.setAllCaps(false);
         perm.setText(hasAllFiles() ? I18n.t("set.allfiles_ok") : I18n.t("set.allfiles_grant"));
@@ -953,6 +1005,67 @@ public final class MainActivity extends Activity {
                     toast(I18n.t("log.cleared"));
                 })
                 .show();
+    }
+
+    // ------------------------------------------------------------------ background running
+
+    private interface IntSetter {
+        void set(int v);
+    }
+
+    private void addCheck(LinearLayout box, String text, boolean checked,
+                          CompoundButton.OnCheckedChangeListener l) {
+        CheckBox c = new CheckBox(this);
+        c.setText(text);
+        c.setTextColor(0xFFEEEEEE);
+        c.setChecked(checked);
+        c.setPadding(0, dp(10), 0, 0);
+        c.setOnCheckedChangeListener(l);
+        box.addView(c);
+    }
+
+    private void addPreset(LinearLayout box, String label, final int[] values, int current, final IntSetter setter) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(0xFFEEEEEE);
+        t.setPadding(0, dp(12), 0, 0);
+        box.addView(t);
+        String[] names = new String[values.length];
+        int sel = 0;
+        for (int i = 0; i < values.length; i++) {
+            names[i] = String.valueOf(values[i]);
+            if (values[i] == current) sel = i;
+        }
+        Spinner sp = new Spinner(this);
+        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        sp.setSelection(sel);
+        sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                setter.set(values[pos]);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        box.addView(sp);
+    }
+
+    /** Asks Android to exempt DroidMux from battery optimization (needed so servers are not killed). */
+    void openBatterySettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                DLog.e("keepalive", "cannot open battery settings", e2);
+                toast(e2.toString());
+            }
+        }
     }
 
     // ------------------------------------------------------------------ language and file picker

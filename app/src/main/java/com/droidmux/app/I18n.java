@@ -207,6 +207,8 @@ final class I18n {
                 + "  droidmux-change-lang [code] switch language\n"
                 + "  droidmux-setup-api [pkg]    choose the API provider (Shizuku or any provider app)\n"
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
+                + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
+                + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (Alpine)");
 
         e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");
@@ -331,6 +333,41 @@ final class I18n {
         e("undo.failed", "Undo failed (exit %d). The entry is kept.");
         e("undo.recorded", "Undo recorded: %s  (droidmux-undo)");
         e("undo.bad_number", "No recorded change with number %s.");
+        e("alp.extract_hint", "This can take a few minutes on some phones. Keep DroidMux open.");
+        e("alp.extracting", "Extracting... %d%%  (%d files)");
+        e("thermal.pause", "[DroidMux] Paused %d processes for %d s (%s). They resume automatically.");
+        e("thermal.resume", "[DroidMux] Resumed.");
+        e("thermal.warn", "[DroidMux] The phone stays under load (%d pauses in a row). Consider stopping some work.");
+        e("thermal.r.temp", "battery %s C");
+        e("thermal.r.mem", "free memory %d%%");
+        e("thermal.r.bat", "battery %d%%");
+        e("thermal.r.lat", "system busy, scheduler delay %d ms");
+        e("thermal.state.off", "off");
+        e("thermal.state.idle", "idle");
+        e("thermal.state.paused", "paused");
+        e("thermal.state.cooldown", "cooldown");
+        e("thermal.status", "Thermal guard : %s\nState         : %s\nBattery       : %s C, %s%% (%s)\nFree memory   : %s%%\nSched. delay  : %s ms\nLimits        : %s C, memory below %s%%, battery below %s%%\nPauses so far : %s (last: %s)");
+        e("thermal.usage", "Usage: droidmux-thermal [status|on|off|resume]");
+        e("thermal.on", "Thermal guard enabled.");
+        e("thermal.off", "Thermal guard disabled.");
+        e("thermal.resumed", "Resumed all processes paused by the guard.");
+        e("thermal.needs_service", "The guard runs together with keep-alive. Run: droidmux-keepalive on");
+        e("keepalive.on", "Keep-alive is on. DroidMux keeps the CPU and Wi-Fi awake in the background (see the notification).");
+        e("keepalive.off", "Keep-alive is off.");
+        e("keepalive.status", "Keep-alive: %s");
+        e("keepalive.usage", "Usage: droidmux-keepalive [on|off|status|allow]");
+        e("keepalive.allow", "Opening the battery optimization setting. Allow DroidMux to run in the background.");
+        e("notif.title", "DroidMux is running");
+        e("notif.line", "Guard: %s, battery %s C, free memory %s%%");
+        e("notif.resume", "Resume now");
+        e("notif.stop", "Stop");
+        e("set.keepalive", "Keep running in background (keeps CPU and Wi-Fi awake)");
+        e("set.thermal", "Resource guard: pause Linux processes for 15 s");
+        e("set.temp", "Pause above battery temperature (C)");
+        e("set.mem", "Pause when free memory is below (%)");
+        e("set.bat", "Pause when battery is below (%), not charging");
+        e("set.allow_bg", "Allow background running (battery optimization)");
+        e("set.resume", "Resume paused processes now");
         e("winget.usage", "Usage: winget install|uninstall|search|list|upgrade <name>");
     }
 

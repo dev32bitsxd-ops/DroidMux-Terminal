@@ -45,6 +45,8 @@ final class DmCommands {
             case "droidmux-change-lang":
             case "droidmux-setup-api":
             case "droidmux-undo":
+            case "droidmux-keepalive":
+            case "droidmux-thermal":
             case "winget":
                 return true;
             default:
@@ -53,7 +55,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -75,6 +77,12 @@ final class DmCommands {
                     break;
                 case "droidmux-undo":
                     undo(ctx, con, args);
+                    break;
+                case "droidmux-keepalive":
+                    keepAlive(ctx, con, args);
+                    break;
+                case "droidmux-thermal":
+                    thermal(ctx, con, args);
                     break;
                 case "winget":
                     winget(ctx, con, args);
@@ -562,6 +570,62 @@ final class DmCommands {
             con.print(I18n.t("undo.done", e.desc));
         } else {
             con.print(I18n.t("undo.failed", code));
+        }
+    }
+
+    // ------------------------------------------------------------------ keep-alive and thermal guard
+
+    private static void keepAlive(Context ctx, Console con, List<String> args) {
+        Prefs pr = new Prefs(ctx);
+        String a = args.isEmpty() ? "status" : args.get(0).toLowerCase(Locale.ROOT);
+        switch (a) {
+            case "on":
+                pr.setKeepAlive(true);
+                KeepAliveService.start(ctx);
+                con.print(I18n.t("keepalive.on"));
+                break;
+            case "off":
+                pr.setKeepAlive(false);
+                KeepAliveService.stop(ctx);
+                con.print(I18n.t("keepalive.off"));
+                break;
+            case "status":
+                con.print(I18n.t("keepalive.status", pr.keepAlive() ? "on" : "off"));
+                break;
+            case "allow":
+                con.print(I18n.t("keepalive.allow"));
+                AppBridge.openBatterySettings();
+                break;
+            default:
+                con.print(I18n.t("keepalive.usage"));
+        }
+    }
+
+    private static void thermal(Context ctx, Console con, List<String> args) {
+        Prefs pr = new Prefs(ctx);
+        String a = args.isEmpty() ? "status" : args.get(0).toLowerCase(Locale.ROOT);
+        switch (a) {
+            case "status":
+                con.print(ThermalGuard.status(ctx));
+                if (!ThermalGuard.running()) con.print(I18n.t("thermal.needs_service"));
+                break;
+            case "on":
+                pr.setThermalEnabled(true);
+                if (pr.keepAlive()) ThermalGuard.start(ctx);
+                con.print(I18n.t("thermal.on"));
+                if (!pr.keepAlive()) con.print(I18n.t("thermal.needs_service"));
+                break;
+            case "off":
+                pr.setThermalEnabled(false);
+                ThermalGuard.stop();
+                con.print(I18n.t("thermal.off"));
+                break;
+            case "resume":
+                ThermalGuard.resumeNow();
+                con.print(I18n.t("thermal.resumed"));
+                break;
+            default:
+                con.print(I18n.t("thermal.usage"));
         }
     }
 

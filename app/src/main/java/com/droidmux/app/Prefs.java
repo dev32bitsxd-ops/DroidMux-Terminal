@@ -59,6 +59,47 @@ final class Prefs {
         sp.edit().putString("main_distro", v).apply();
     }
 
+    boolean keepAlive() {
+        return sp.getBoolean("keep_alive", false);
+    }
+
+    void setKeepAlive(boolean v) {
+        sp.edit().putBoolean("keep_alive", v).apply();
+    }
+
+    boolean thermalEnabled() {
+        return sp.getBoolean("thermal_enabled", true);
+    }
+
+    void setThermalEnabled(boolean v) {
+        sp.edit().putBoolean("thermal_enabled", v).apply();
+    }
+
+    /** Battery temperature (deg C) that triggers a pause. Never above 50. */
+    int tempLimit() {
+        return Math.max(35, Math.min(50, sp.getInt("temp_limit", 45)));
+    }
+
+    void setTempLimit(int v) {
+        sp.edit().putInt("temp_limit", Math.max(35, Math.min(50, v))).apply();
+    }
+
+    int memMinPct() {
+        return sp.getInt("mem_min", 15);
+    }
+
+    void setMemMinPct(int v) {
+        sp.edit().putInt("mem_min", v).apply();
+    }
+
+    int batMinPct() {
+        return sp.getInt("bat_min", 10);
+    }
+
+    void setBatMinPct(int v) {
+        sp.edit().putInt("bat_min", v).apply();
+    }
+
     boolean welcomed() {
         return sp.getBoolean("welcomed", false);
     }

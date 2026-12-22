@@ -466,13 +466,23 @@ final class AlpineManager {
             }
 
             out.line(I18n.t("alp.extract"));
+            out.line(I18n.t("alp.extract_hint"));
             File root = rootfs(c, d);
             if (root.exists()) WinFs.deleteTree(root);
             root.mkdirs();
             int n;
+            final long total = Math.max(1, dl.length());
+            final Out po = out;
             try (InputStream in = new FileInputStream(dl)) {
-                n = Tar.extractGz(in, root);
+                n = Tar.extractGz(in, root, new Tar.Progress() {
+                    @Override
+                    public void update(long bytes, int entries) {
+                        po.progress(I18n.t("alp.extracting", Math.min(99, bytes * 100 / total), entries));
+                    }
+                });
             }
+            out.progress(I18n.t("alp.extracting", 100L, n));
+            out.line("");
             DLog.i("alpine", "extracted " + n + " entries");
             dl.delete();
 

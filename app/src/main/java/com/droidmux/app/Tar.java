@@ -6,10 +6,13 @@ import android.system.Os;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 /** Minimal .tar.gz extractor (ustar, GNU long names, PAX paths, symlinks, hard links). No dependencies. */
@@ -17,19 +20,60 @@ final class Tar {
     private Tar() {
     }
 
-    static int extractGz(InputStream raw, File dest) throws IOException {
-        try (InputStream in = new BufferedInputStream(new GZIPInputStream(raw, 65536), 65536)) {
-            return extract(in, dest);
+    /** Called a few times per second while extracting. */
+    interface Progress {
+        void update(long compressedBytesRead, int entries);
+    }
+
+    private static final class Counting extends FilterInputStream {
+        long read;
+
+        Counting(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) read++;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) read += n;
+            return n;
         }
     }
 
-    private static int extract(InputStream in, File dest) throws IOException {
+    static int extractGz(InputStream raw, File dest) throws IOException {
+        return extractGz(raw, dest, null);
+    }
+
+    static int extractGz(InputStream raw, File dest, Progress progress) throws IOException {
+        Counting counting = new Counting(new BufferedInputStream(raw, 262144));
+        try (InputStream in = new BufferedInputStream(new GZIPInputStream(counting, 262144), 262144)) {
+            return extract(in, dest, progress, counting);
+        }
+    }
+
+    private static int extract(InputStream in, File dest, Progress progress, Counting counting) throws IOException {
+        Set<String> verified = new HashSet<>();
+        long lastTick = 0;
         byte[] h = new byte[512];
         String paxPath = null, paxLink = null, longName = null, longLink = null;
         int count = 0;
         String destCanon = dest.getCanonicalPath();
         while (readFully(in, h)) {
             if (isZero(h)) break;
+            if (progress != null) {
+                long now = System.currentTimeMillis();
+                if (now - lastTick >= 300) {
+                    lastTick = now;
+                    progress.update(counting.read, count);
+                }
+            }
             String name = str(h, 0, 100);
             String prefix = str(h, 345, 155);
             if (str(h, 257, 5).equals("ustar") && !prefix.isEmpty()) name = prefix + "/" + name;
@@ -64,7 +108,14 @@ final class Tar {
 
             String rel = clean(name);
             File f = rel == null ? null : new File(dest, rel);
-            if (f != null && !f.getCanonicalPath().startsWith(destCanon)) f = null; // path escape
+            if (f != null) { // path escape check, cached per parent directory (canonical paths are slow)
+                File par = f.getParentFile();
+                String pp = par == null ? null : par.getPath();
+                if (pp != null && !verified.contains(pp)) {
+                    if (!par.getCanonicalPath().startsWith(destCanon)) f = null;
+                    else verified.add(pp);
+                }
+            }
             long pad = (512 - (size % 512)) % 512;
 
             if (f == null || rel.isEmpty()) {

@@ -25,6 +25,16 @@ final class ProotShell implements VirtualShell {
     private volatile PtyProcess proc;
     private boolean gotOutput;
     private boolean exited;
+    private final ThermalGuard.Notice notice = new ThermalGuard.Notice() {
+        @Override
+        public void show(String text) {
+            if (host == null) return;
+            synchronized (lock) {
+                if (!gotOutput) return;
+                send("\r\n\033[33m" + text + "\033[0m\r\n");
+            }
+        }
+    };
 
     ProotShell(Context ctx, Distro distro) {
         this.ctx = ctx.getApplicationContext();
@@ -39,6 +49,7 @@ final class ProotShell implements VirtualShell {
     @Override
     public void onStart(VirtualHost h, int columns, int rows) {
         host = h;
+        ThermalGuard.addListener(notice);
         DLog.i("shell", "start " + distro.id + " " + columns + "x" + rows);
         List<String> argv = AlpineManager.command(ctx, distro, "/root", new ArrayList<String>());
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
@@ -101,6 +112,7 @@ final class ProotShell implements VirtualShell {
     }
 
     private void finish(int status) {
+        ThermalGuard.removeListener(notice);
         synchronized (lock) {
             if (exited) return;
             exited = true;
