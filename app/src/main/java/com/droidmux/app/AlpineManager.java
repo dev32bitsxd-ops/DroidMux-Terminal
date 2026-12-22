@@ -206,8 +206,8 @@ final class AlpineManager {
     static boolean hasCommand(Context c, Distro d, String name) {
         if (!installed(c, d) || !name.matches("[A-Za-z0-9._+-]+")) return false;
         File root = rootfs(c, d);
-        for (String d : GUEST_PATH) {
-            if (lexists(new File(root, d + "/" + name))) return true;
+        for (String dir : GUEST_PATH) {
+            if (lexists(new File(root, dir + "/" + name))) return true;
         }
         return false;
     }
