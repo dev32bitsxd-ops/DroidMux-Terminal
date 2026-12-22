@@ -15,7 +15,9 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
-/** Minimal .tar.gz extractor (ustar, GNU long names, PAX paths, symlinks, hard links). No dependencies. */
+import org.tukaani.xz.XZInputStream;
+
+/** Minimal .tar.gz / .tar.xz extractor (ustar, GNU long names, PAX paths, symlinks, hard links). No dependencies. */
 final class Tar {
     private Tar() {
     }
@@ -54,6 +56,14 @@ final class Tar {
     static int extractGz(InputStream raw, File dest, Progress progress) throws IOException {
         Counting counting = new Counting(new BufferedInputStream(raw, 262144));
         try (InputStream in = new BufferedInputStream(new GZIPInputStream(counting, 262144), 262144)) {
+            return extract(in, dest, progress, counting);
+        }
+    }
+
+    /** Same as {@link #extractGz} for .tar.xz archives (pure Java decoder). */
+    static int extractXz(InputStream raw, File dest, Progress progress) throws IOException {
+        Counting counting = new Counting(new BufferedInputStream(raw, 262144));
+        try (InputStream in = new BufferedInputStream(new XZInputStream(counting), 262144)) {
             return extract(in, dest, progress, counting);
         }
     }

@@ -40,6 +40,7 @@ android {
 dependencies {
     implementation project(':terminal-view')
     implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
+    implementation 'org.tukaani:xz:1.9'
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }

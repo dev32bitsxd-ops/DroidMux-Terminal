@@ -53,6 +53,38 @@ final class I18n {
         e("side.new_session", "New Session");
         e("side.keyboard", "Keyboard");
         e("side.trash", "Trash");
+        e("side.distros", "Linux distros");
+        e("pick.distro_missing", "%s (not installed)");
+        e("pick.root", "Linux root shell...");
+        e("pick.root_title", "Open a root shell in which distro?");
+        e("setup.comp.distro", "%s (base system, about %s MB)");
+        e("alp.no_space", "Not enough free space: about %s needed, %s available. Free some space and try again.");
+        e("alp.home_backup", "Your home folders (%s) were saved to the Trash first. Use TRASH to restore them.");
+        e("alp.backup_failed", "Could not save your files to the Trash (%s). Nothing was changed.");
+        e("alp.keyring", "Setting up the pacman keyring (this can take several minutes)...");
+        e("alp.keyring_failed", "The pacman keyring setup did not finish. Run later: pacman-key --init && pacman-key --populate");
+        e("profile.bad_name", "Invalid account name '%s'. Use lowercase letters, digits, - and _ (max 31 characters).");
+        e("profile.exists", "The account '%s' already exists.");
+        e("profile.builtin", "The built-in account '%s' cannot be deleted.");
+        e("profile.not_found", "No such account: %s");
+        e("profile.bad_distro", "Unknown distro: %s (alpine, ubuntu, debian, arch, kali).");
+        e("profile.distro_missing", "%s is not installed.");
+        e("profile.head", "%s:");
+        e("profile.row", "  %s %-14s uid %-6d %-24s %s");
+        e("profile.full", "full rights");
+        e("profile.limited_tag", "limited");
+        e("profile.legend", "* = account used by new sessions.");
+        e("profile.usage", "Usage: droidmux-profile [list | create <name> | delete <name> | default <name>] [--distro id]");
+        e("profile.created", "Created account %s in %s (home %s).");
+        e("profile.limited_note", "Limited accounts cannot install packages (proot has no sudo). Use droidmux or root for that.");
+        e("profile.confirm_delete", "Delete account %s from %s? Its home folder goes to the Trash. [y/N]: ");
+        e("profile.deleted", "Deleted account %s. Its files are in the Trash.");
+        e("profile.default_set", "New sessions in %2$s now start as %1$s.");
+        e("distro.row", "  %-8s %-14s [%s]  %s");
+        e("distro.confirm_remove", "Remove %s? Home folders are saved to the Trash first, everything else is deleted. [y/N]: ");
+        e("distro.removed", "%s was removed.");
+        e("distro.remove_partial", "%s was only partly removed (some files could not be deleted).");
+        e("distro.usage", "Usage: droidmux-distro [list | remove <id>]   ids: alpine ubuntu debian arch kali");
         e("side.alpine", "Linux (Alpine)");
         e("side.settings", "Settings");
         e("side.close_session", "Close session");
@@ -73,7 +105,7 @@ final class I18n {
         e("proot.start_failed", "Could not start %s (exit %d). See Settings > View diagnostic log. Close this session from the sidebar.");
         e("sh.tip", "Tip: %s");
         e("welcome.title", "Welcome to DroidMux");
-        e("welcome.about", "About   : Windows-style terminal on top of a real Linux shell (Alpine and Ubuntu via proot)");
+        e("welcome.about", "About   : Windows-style terminal on top of a real Linux shell (Alpine, Ubuntu, Debian, Arch and Kali via proot)");
         e("welcome.version", "Version : %s");
         e("welcome.support", "Support : Android 7+");
         e("welcome.tips", "Tips    : %s");
@@ -81,9 +113,9 @@ final class I18n {
         e("welcome.failed", "Alpine was not installed. Connect to the internet and run droidmux-setup-components.");
         e("welcome.ready", "Ready. Type droidmux to see the DroidMux commands.");
         e("tip.1", "Type droidmux to list all DroidMux commands.");
-        e("tip.2", "C:\\ is phone storage; D:\\ is the DroidMux home folder (/root in Linux).");
+        e("tip.2", "C:\\ is phone storage (/sdcard in Linux). Each distro has its own home in /home/droidmux.");
         e("tip.3", "Install tools with winget, for example: winget install python");
-        e("tip.4", "droidmux-setup-components installs Alpine, Ubuntu and common packages.");
+        e("tip.4", "droidmux-setup-components installs Alpine, Ubuntu, Debian, Arch, Kali and common packages.");
         e("tip.5", "droidmux-setup-lang installs a custom language from a JSON file.");
         e("tip.6", "droidmux-setup-api connects Shizuku or another API provider for the API Shell.");
         e("tip.7", "Files removed with del or rmdir go to the Trash and can be restored.");
@@ -138,7 +170,7 @@ final class I18n {
         e("sh.banner.cmd2", "Command Prompt style on top of the Android shell.");
         e("sh.banner.ps1", "DroidMux PowerShell (basic)");
         e("sh.banner.ps2", "Only some cmdlets. No variables, pipelines or .ps1 scripts yet.");
-        e("sh.banner.drives", "C:\\ = phone storage, D:\\ = DroidMux home folder. Type help for help.");
+        e("sh.banner.drives", "C:\\ = phone storage. Type help for help.");
         e("sh.banner.noperm1", "WARNING: all-files access has not been granted, so C:\\ cannot be read.");
         e("sh.banner.noperm2", "Open the sidebar > Settings > Grant all-files access.");
 
@@ -184,12 +216,12 @@ final class I18n {
                 + "  TYPE file                 MKDIR/MD dir    RMDIR/RD dir [/s]\n"
                 + "  DEL file (* ? allowed)    COPY src dst    MOVE src dst   REN file new\n"
                 + "  VER  DATE  TIME  WHOAMI  HOSTNAME  SET  WHERE  TASKLIST  EXIT\n"
-                + "  TRASH [/e]                RESTORE id      C:  D:  (switch drive)\n"
+                + "  TRASH [/e]                RESTORE id      C:  (drive)\n"
                 + "\n"
                 + "DEL and RMDIR move things to the Trash instead of deleting them.\n"
-                + "Other commands (ls, python, nano, ping, ...) run in Alpine when it is installed and has the\n"
+                + "Other commands (ls, python, nano, ping, ...) run in a Linux distro when one has the\n"
                 + "command, otherwise in the Android shell.\n"
-                + "C:\\ = phone storage (/storage/emulated/0), D:\\ = DroidMux home folder.\n"
+                + "C:\\ = phone storage (/storage/emulated/0). Linux homes live inside each distro (/home/droidmux).\n"
                 + "DroidMux commands: type droidmux");
         e("help.ps", "Available cmdlets (basic):\n"
                 + "  Get-ChildItem (ls, dir, gci) [-Path] [-Recurse] [-Name]\n"
@@ -202,14 +234,16 @@ final class I18n {
                 + "DroidMux commands: type droidmux");
 
         e("dm.list", "DroidMux commands:\n"
-                + "  droidmux-setup-components   install Alpine Linux and packages\n"
+                + "  droidmux-setup-components   install Linux distros and packages\n"
+                + "  droidmux-profile [list|create|delete|default] [name] [--distro id]   accounts per distro\n"
+                + "  droidmux-distro [list|remove id]   list or remove installed distros\n"
                 + "  droidmux-setup-lang [file]  install a language file (JSON)\n"
                 + "  droidmux-change-lang [code] switch language\n"
                 + "  droidmux-setup-api [pkg]    choose the API provider (Shizuku or any provider app)\n"
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
-                + "  winget install|uninstall|search|list|upgrade <name>   package manager (Alpine)");
+                + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
 
         e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");
         e("lang.read_failed", "Cannot read the file: %s");

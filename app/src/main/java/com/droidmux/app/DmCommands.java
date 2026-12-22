@@ -47,6 +47,8 @@ final class DmCommands {
             case "droidmux-undo":
             case "droidmux-keepalive":
             case "droidmux-thermal":
+            case "droidmux-profile":
+            case "droidmux-distro":
             case "winget":
                 return true;
             default:
@@ -55,7 +57,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -84,6 +86,12 @@ final class DmCommands {
                 case "droidmux-thermal":
                     thermal(ctx, con, args);
                     break;
+                case "droidmux-profile":
+                    profile(ctx, con, args);
+                    break;
+                case "droidmux-distro":
+                    distroCmd(ctx, con, args);
+                    break;
                 case "winget":
                     winget(ctx, con, args);
                     break;
@@ -99,7 +107,7 @@ final class DmCommands {
     private static void setupLang(Context ctx, Console con, List<String> args) throws IOException {
         for (String a : args) {
             if (a.equals("--template")) {
-                File f = new File(WinFs.home(ctx), "droidmux-lang-template.json");
+                File f = new File(WinFs.userDir(ctx), "droidmux-lang-template.json");
                 try (FileOutputStream o = new FileOutputStream(f)) {
                     o.write(I18n.templateJson().getBytes(StandardCharsets.UTF_8));
                 }
@@ -212,17 +220,19 @@ final class DmCommands {
         final String label;
         final long mb;
         final String[] alpine;
-        final String[] ubuntu;
+        final String[] apt;
+        final String[] arch;
 
-        Item(String label, long mb, String[] alpine, String[] ubuntu) {
+        Item(String label, long mb, String[] alpine, String[] apt, String[] arch) {
             this.label = label;
             this.mb = mb;
             this.alpine = alpine;
-            this.ubuntu = ubuntu;
+            this.apt = apt;
+            this.arch = arch;
         }
 
         String[] pkgs(Distro d) {
-            return d == Distro.ALPINE ? alpine : ubuntu;
+            return d.pm == Distro.Pm.APK ? alpine : d.pm == Distro.Pm.APT ? apt : arch;
         }
     }
 
@@ -261,25 +271,24 @@ final class DmCommands {
             return;
         }
         final Item[] items = {
-                new Item("git", 20, new String[]{"git"}, new String[]{"git"}),
+                new Item("git", 20, new String[]{"git"}, new String[]{"git"}, new String[]{"git"}),
                 new Item(I18n.t("setup.comp.python"), 50, new String[]{"python3", "py3-pip"},
-                        new String[]{"python3", "python3-pip", "python-is-python3"}),
-                new Item("nano", 2, new String[]{"nano"}, new String[]{"nano"}),
-                new Item("curl", 5, new String[]{"curl"}, new String[]{"curl"}),
+                        new String[]{"python3", "python3-pip", "python-is-python3"}, new String[]{"python", "python-pip"}),
+                new Item("nano", 2, new String[]{"nano"}, new String[]{"nano"}, new String[]{"nano"}),
+                new Item("curl", 5, new String[]{"curl"}, new String[]{"curl"}, new String[]{"curl"}),
         };
-        // 1 = Alpine, 2 = Ubuntu, 3.. = packages
-        String[] distroLabel = {I18n.t("setup.comp.alpine"), I18n.t("setup.comp.ubuntu")};
-        Distro[] distros = {Distro.ALPINE, Distro.UBUNTU};
-        long[] distroMb = {4, 30};
-        for (int i = 0; i < 2; i++) {
+        // 1..nd = distros, then the packages
+        final Distro[] distros = Distro.values();
+        final int nd = distros.length;
+        for (int i = 0; i < nd; i++) {
             boolean has = AlpineManager.installed(ctx, distros[i]);
-            con.print(I18n.t("setup.item", i + 1, distroLabel[i], has
-                    ? (distros[i] == main ? I18n.t("setup.state.main") : I18n.t("setup.state.installed"))
-                    : I18n.t("setup.state.not_installed")));
+            con.print(I18n.t("setup.item", i + 1, I18n.t("setup.comp.distro", distros[i].label, distros[i].approxMb),
+                    has ? (distros[i] == main ? I18n.t("setup.state.main") : I18n.t("setup.state.installed"))
+                            : I18n.t("setup.state.not_installed")));
         }
         for (int i = 0; i < items.length; i++) {
             boolean has = main != null && AlpineManager.pkgInstalled(ctx, main, items[i].pkgs(main)[0]);
-            con.print(I18n.t("setup.item", i + 3, items[i].label,
+            con.print(I18n.t("setup.item", i + nd + 1, items[i].label,
                     has ? I18n.t("setup.state.installed") : I18n.t("setup.state.not_installed")));
         }
         con.print("");
@@ -288,11 +297,11 @@ final class DmCommands {
             con.print(I18n.t("common.cancelled"));
             return;
         }
-        boolean[] want = new boolean[items.length + 2];
+        boolean[] want = new boolean[items.length + nd];
         sel = sel.trim().toLowerCase(Locale.ROOT);
         if (sel.equals("all")) {
             Arrays.fill(want, true);
-            want[1] = false; // "all" does not pull in Ubuntu; ask for it explicitly
+            for (int i = 1; i < nd; i++) want[i] = false; // "all" only pulls in Alpine; ask for other distros explicitly
         } else {
             for (String tok : sel.split("[\\s,]+")) {
                 if (tok.matches("[0-9]+")) {
@@ -303,14 +312,14 @@ final class DmCommands {
         }
         List<Distro> toInstall = new ArrayList<>();
         long mb = 0;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < nd; i++) {
             if (want[i] && !AlpineManager.installed(ctx, distros[i])) {
                 toInstall.add(distros[i]);
-                mb += distroMb[i];
+                mb += distros[i].approxMb;
             }
         }
         boolean wantPkgs = false;
-        for (int i = 2; i < want.length; i++) wantPkgs |= want[i];
+        for (int i = nd; i < want.length; i++) wantPkgs |= want[i];
         // Where the packages go: the main distro, else a distro being installed now, else Alpine.
         Distro target = main;
         if (wantPkgs && target == null) {
@@ -319,15 +328,15 @@ final class DmCommands {
             } else {
                 target = Distro.ALPINE;
                 toInstall.add(Distro.ALPINE);
-                mb += distroMb[0];
+                mb += Distro.ALPINE.approxMb;
                 con.print(I18n.t("setup.needs_alpine"));
             }
         }
         List<String> pkgs = new ArrayList<>();
         if (wantPkgs) {
-            for (int i = 2; i < want.length; i++) {
+            for (int i = nd; i < want.length; i++) {
                 if (!want[i]) continue;
-                Item it = items[i - 2];
+                Item it = items[i - nd];
                 boolean has = AlpineManager.installed(ctx, target) && AlpineManager.pkgInstalled(ctx, target, it.pkgs(target)[0]);
                 if (!has) {
                     pkgs.addAll(Arrays.asList(it.pkgs(target)));
@@ -348,15 +357,13 @@ final class DmCommands {
         for (Distro d : toInstall) {
             if (!AlpineManager.install(ctx, d, outOf(con))) return;
         }
-        if (toInstall.contains(Distro.UBUNTU) && main != Distro.UBUNTU) {
-            String mk = con.ask(I18n.t("setup.make_main", Distro.UBUNTU.label));
+        Distro offer = null;
+        for (Distro d : toInstall) if (d != Distro.ALPINE && d != main && offer == null) offer = d;
+        if (offer != null) {
+            String mk = con.ask(I18n.t("setup.make_main", offer.label));
             if (mk != null && (mk.trim().equalsIgnoreCase("y") || mk.trim().equalsIgnoreCase("yes"))) {
-                new Prefs(ctx).setMainDistro(Distro.UBUNTU.id);
-                con.print(I18n.t("setup.main_set", Distro.UBUNTU.label));
-                if (wantPkgs && toInstall.get(0) == Distro.ALPINE && target == Distro.ALPINE) {
-                    // packages were planned for Alpine; keep that plan
-                    target = Distro.ALPINE;
-                }
+                new Prefs(ctx).setMainDistro(offer.id);
+                con.print(I18n.t("setup.main_set", offer.label));
             }
         }
         if (!pkgs.isEmpty()) {
@@ -368,18 +375,24 @@ final class DmCommands {
     /** Installs ("add") or removes ("del") packages with the distro's own package manager. */
     private static boolean pkgRun(Context ctx, Console con, Distro d, String verb, List<String> pkgs) {
         List<String> g = new ArrayList<>();
-        if (d == Distro.ALPINE) {
+        String all = join(pkgs);
+        if (d.pm == Distro.Pm.APK) {
             g.add("/sbin/apk");
             g.add(verb);
             if (verb.equals("add")) g.add("--no-cache");
             g.addAll(pkgs);
-        } else {
+        } else if (d.pm == Distro.Pm.APT) {
             g.add("/bin/sh");
             g.add("-c");
-            String all = join(pkgs);
             g.add(verb.equals("add")
                     ? "apt-get update && apt-get install -y --no-install-recommends ca-certificates " + all
                     : "apt-get remove -y " + all);
+        } else {
+            g.add("/bin/sh");
+            g.add("-c");
+            g.add(verb.equals("add")
+                    ? "pacman -Sy --noconfirm --needed " + all
+                    : "pacman -Rns --noconfirm " + all);
         }
         con.print(I18n.t("setup.installing_pkgs", join(pkgs)));
         int code = con.runLinux(d, g);
@@ -401,7 +414,7 @@ final class DmCommands {
         return b.toString();
     }
 
-    /** Alpine only ships python3; make "python" work too (Ubuntu gets it from python-is-python3). */
+    /** Alpine only ships python3; make "python" work too (Debian-family gets it from python-is-python3). */
     private static void linkPython(Context ctx, Console con, Distro d) {
         if (d != Distro.ALPINE) return;
         if (!AlpineManager.pkgInstalled(ctx, d, "python3")) return;
@@ -633,29 +646,32 @@ final class DmCommands {
 
     private static List<String> map(Distro d, String name) {
         String n = name.toLowerCase(Locale.ROOT);
-        boolean u = d == Distro.UBUNTU;
+        boolean apt = d.pm == Distro.Pm.APT;
+        boolean arch = d.pm == Distro.Pm.PACMAN;
         switch (n) {
             case "python":
             case "python3":
-                return u ? Arrays.asList("python3", "python3-pip", "python-is-python3") : Arrays.asList("python3", "py3-pip");
+                return apt ? Arrays.asList("python3", "python3-pip", "python-is-python3")
+                        : arch ? Arrays.asList("python", "python-pip") : Arrays.asList("python3", "py3-pip");
             case "pip":
             case "pip3":
-                return Arrays.asList(u ? "python3-pip" : "py3-pip");
+                return Arrays.asList(apt ? "python3-pip" : arch ? "python-pip" : "py3-pip");
             case "node":
             case "nodejs":
                 return Arrays.asList("nodejs", "npm");
             case "gcc":
             case "build-essential":
-                return u ? Arrays.asList("build-essential") : Arrays.asList("gcc", "g++", "make", "musl-dev");
+                return apt ? Arrays.asList("build-essential")
+                        : arch ? Arrays.asList("gcc", "make") : Arrays.asList("gcc", "g++", "make", "musl-dev");
             case "openssh":
             case "ssh":
-                return Arrays.asList("openssh-client");
+                return Arrays.asList(arch ? "openssh" : "openssh-client");
             case "golang":
             case "go":
-                return Arrays.asList(u ? "golang-go" : "go");
+                return Arrays.asList(apt ? "golang-go" : "go");
             case "java":
             case "jdk":
-                return Arrays.asList(u ? "default-jdk-headless" : "openjdk17");
+                return Arrays.asList(apt ? "default-jdk-headless" : arch ? "jdk-openjdk" : "openjdk17");
             default:
                 return Arrays.asList(n);
         }
@@ -701,19 +717,167 @@ final class DmCommands {
                 break;
             }
             case "search":
-                con.runLinux(d, d == Distro.ALPINE
+                con.runLinux(d, d.pm == Distro.Pm.APK
                         ? Arrays.asList("/sbin/apk", "search", "-v", "--no-cache", names.get(0))
-                        : Arrays.asList("/usr/bin/apt-cache", "search", names.get(0)));
+                        : d.pm == Distro.Pm.APT
+                        ? Arrays.asList("/usr/bin/apt-cache", "search", names.get(0))
+                        : Arrays.asList("/usr/bin/pacman", "-Ss", names.get(0)));
                 break;
             case "list":
-                con.runLinux(d, d == Distro.ALPINE
+                con.runLinux(d, d.pm == Distro.Pm.APK
                         ? Arrays.asList("/sbin/apk", "info", "-v")
-                        : Arrays.asList("/usr/bin/dpkg-query", "-W", "-f=${Package} ${Version}\n"));
+                        : d.pm == Distro.Pm.APT
+                        ? Arrays.asList("/usr/bin/dpkg-query", "-W", "-f=${Package} ${Version}\n")
+                        : Arrays.asList("/usr/bin/pacman", "-Q"));
                 break;
             default:
-                con.runLinux(d, d == Distro.ALPINE
+                con.runLinux(d, d.pm == Distro.Pm.APK
                         ? Arrays.asList("/sbin/apk", "upgrade", "--no-cache")
-                        : Arrays.asList("/bin/sh", "-c", "apt-get update && apt-get -y upgrade"));
+                        : d.pm == Distro.Pm.APT
+                        ? Arrays.asList("/bin/sh", "-c", "apt-get update && apt-get -y upgrade")
+                        : Arrays.asList("/bin/sh", "-c", "pacman -Syu --noconfirm"));
         }
+    }
+
+    // ------------------------------------------------------------------ profiles and distros
+
+    /** Takes "--distro id" out of args; returns false (after printing) when the id is unknown. */
+    private static Distro[] takeDistro(Console con, List<String> a) {
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i).equals("--distro") && i + 1 < a.size()) {
+                Distro d = Distro.byId(a.get(i + 1));
+                if (d == null) {
+                    con.print(I18n.t("profile.bad_distro", a.get(i + 1)));
+                    return null;
+                }
+                a.remove(i + 1);
+                a.remove(i);
+                return new Distro[]{d};
+            }
+        }
+        return new Distro[0];
+    }
+
+    private static void profile(Context ctx, Console con, List<String> args) throws IOException {
+        List<String> a = new ArrayList<>(args);
+        Distro[] t = takeDistro(con, a);
+        if (t == null) return;
+        String verb = a.isEmpty() ? "list" : a.get(0).toLowerCase(Locale.ROOT);
+        if (!AlpineManager.prootAvailable(ctx) || AlpineManager.mainDistro(ctx) == null) {
+            con.print(I18n.t("alp.not_installed_cmd"));
+            return;
+        }
+        Distro d = t.length > 0 ? t[0] : AlpineManager.mainDistro(ctx);
+        if (!AlpineManager.installed(ctx, d)) {
+            con.print(I18n.t("profile.distro_missing", d.label));
+            return;
+        }
+        switch (verb) {
+            case "list": {
+                for (Distro x : t.length > 0 ? new Distro[]{d} : Distro.values()) {
+                    if (!AlpineManager.installed(ctx, x)) continue;
+                    Accounts.ensure(ctx, x);
+                    Accounts.Account def = Accounts.resolve(ctx, x);
+                    con.print(I18n.t("profile.head", x.label));
+                    for (Accounts.Account ac : Accounts.list(ctx, x)) {
+                        con.print(I18n.t("profile.row", ac.name.equals(def.name) ? "*" : " ", ac.name, ac.uid, ac.home,
+                                ac.fullRights() ? I18n.t("profile.full") : I18n.t("profile.limited_tag")));
+                    }
+                }
+                con.print(I18n.t("profile.legend"));
+                break;
+            }
+            case "create": {
+                if (a.size() < 2) {
+                    con.print(I18n.t("profile.usage"));
+                    return;
+                }
+                Accounts.Account ac = Accounts.create(ctx, d, a.get(1));
+                con.print(I18n.t("profile.created", ac.name, d.label, ac.home));
+                con.print(I18n.t("profile.limited_note"));
+                break;
+            }
+            case "delete": {
+                if (a.size() < 2) {
+                    con.print(I18n.t("profile.usage"));
+                    return;
+                }
+                String name = a.get(1);
+                if (Accounts.find(ctx, d, name) == null) {
+                    con.print(I18n.t("profile.not_found", name));
+                    return;
+                }
+                String ok = con.ask(I18n.t("profile.confirm_delete", name, d.label));
+                if (ok == null || !(ok.trim().equalsIgnoreCase("y") || ok.trim().equalsIgnoreCase("yes"))) {
+                    con.print(I18n.t("common.cancelled"));
+                    return;
+                }
+                Accounts.delete(ctx, d, name);
+                con.print(I18n.t("profile.deleted", name));
+                break;
+            }
+            case "default":
+            case "switch": {
+                if (a.size() < 2) {
+                    con.print(I18n.t("profile.usage"));
+                    return;
+                }
+                Accounts.Account ac = Accounts.find(ctx, d, a.get(1));
+                if (ac == null) {
+                    con.print(I18n.t("profile.not_found", a.get(1)));
+                    return;
+                }
+                new Prefs(ctx).setAccount(d.id, ac.name);
+                con.print(I18n.t("profile.default_set", ac.name, d.label));
+                if (!ac.fullRights()) con.print(I18n.t("profile.limited_note"));
+                break;
+            }
+            default:
+                con.print(I18n.t("profile.usage"));
+        }
+    }
+
+    private static void distroCmd(Context ctx, Console con, List<String> args) {
+        String verb = args.isEmpty() ? "list" : args.get(0).toLowerCase(Locale.ROOT);
+        Distro main = AlpineManager.mainDistro(ctx);
+        if (verb.equals("list")) {
+            for (Distro d : Distro.values()) {
+                boolean has = AlpineManager.installed(ctx, d);
+                con.print(I18n.t("distro.row", d.id, d.label, has
+                        ? (d == main ? I18n.t("setup.state.main") : I18n.t("setup.state.installed"))
+                        : I18n.t("setup.state.not_installed"), has ? AlpineManager.version(ctx, d) : "-"));
+            }
+            return;
+        }
+        if (verb.equals("remove") && args.size() >= 2) {
+            Distro d = Distro.byId(args.get(1));
+            if (d == null) {
+                con.print(I18n.t("profile.bad_distro", args.get(1)));
+                return;
+            }
+            if (!AlpineManager.installed(ctx, d)) {
+                con.print(I18n.t("profile.distro_missing", d.label));
+                return;
+            }
+            String ok = con.ask(I18n.t("distro.confirm_remove", d.label));
+            if (ok == null || !(ok.trim().equalsIgnoreCase("y") || ok.trim().equalsIgnoreCase("yes"))) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+            try {
+                int saved = Accounts.backupHomes(ctx, d);
+                if (saved > 0) con.print(I18n.t("alp.home_backup", saved));
+            } catch (IOException e) {
+                DLog.e("distro", "backup before remove failed", e);
+                con.print(I18n.t("alp.backup_failed", e.getMessage()));
+                return;
+            }
+            Accounts.forget(d);
+            boolean gone = WinFs.deleteTree(AlpineManager.base(ctx, d));
+            DLog.i("distro", "removed " + d.id + " ok=" + gone);
+            con.print(I18n.t(gone ? "distro.removed" : "distro.remove_partial", d.label));
+            return;
+        }
+        con.print(I18n.t("distro.usage"));
     }
 }

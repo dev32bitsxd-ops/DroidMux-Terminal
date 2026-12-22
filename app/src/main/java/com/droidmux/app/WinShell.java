@@ -1286,7 +1286,7 @@ final class WinShell implements VirtualShell {
     }
 
     private int runLinuxArgv(Distro d, List<String> guest) {
-        List<String> argv = AlpineManager.command(ctx, d, AlpineManager.guestPath(ctx, cwd), guest);
+        List<String> argv = AlpineManager.command(ctx, d, AlpineManager.guestPath(ctx, d, cwd), guest);
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
         return runChild(argv.get(0), ctx.getFilesDir().getAbsolutePath(), argv, env);
     }

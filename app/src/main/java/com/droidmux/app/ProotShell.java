@@ -20,6 +20,7 @@ final class ProotShell implements VirtualShell {
 
     private final Context ctx;
     private final Distro distro;
+    private final boolean asRoot;
     private final Object lock = new Object();
     private VirtualHost host;
     private volatile PtyProcess proc;
@@ -36,9 +37,10 @@ final class ProotShell implements VirtualShell {
         }
     };
 
-    ProotShell(Context ctx, Distro distro) {
+    ProotShell(Context ctx, Distro distro, boolean asRoot) {
         this.ctx = ctx.getApplicationContext();
         this.distro = distro;
+        this.asRoot = asRoot;
     }
 
     private void send(String s) {
@@ -51,7 +53,9 @@ final class ProotShell implements VirtualShell {
         host = h;
         ThermalGuard.addListener(notice);
         DLog.i("shell", "start " + distro.id + " " + columns + "x" + rows);
-        List<String> argv = AlpineManager.command(ctx, distro, "/root", new ArrayList<String>());
+        Accounts.Account acct = asRoot ? Accounts.root(ctx, distro) : Accounts.resolve(ctx, distro);
+        DLog.i("profile", "session " + distro.id + " as " + acct.name + " uid " + acct.uid + " home " + acct.home);
+        List<String> argv = AlpineManager.command(ctx, distro, acct, null, new ArrayList<String>());
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
         final String text = I18n.t("proot.starting", distro.label);
         Thread spinner = new Thread(new Runnable() {

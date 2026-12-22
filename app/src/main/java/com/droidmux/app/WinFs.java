@@ -2,6 +2,8 @@ package com.droidmux.app;
 
 import android.content.Context;
 import android.os.Environment;
+import android.system.Os;
+import android.system.OsConstants;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -20,7 +22,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Windows-style path handling: C:\ = shared storage, D:\ = DroidMux home folder. */
+/** Windows-style path handling: C:\ = shared storage (the only drive). */
 final class WinFs {
     
     private static final SimpleDateFormat DATE = new SimpleDateFormat("dd/MM/yyyy", Locale.US);
@@ -40,11 +42,15 @@ final class WinFs {
         return h;
     }
 
+    /** C:\DroidMux, the folder shared with Linux (/sdcard/DroidMux); falls back to the private home. */
+    static File userDir(Context c) {
+        File u = new File(cRoot(), "DroidMux");
+        if (!u.isDirectory() && !u.mkdirs()) return home(c);
+        return u;
+    }
+
     static File driveRoot(Context c, char d) {
-        d = Character.toUpperCase(d);
-        if (d == 'C') return cRoot();
-        if (d == 'D') return home(c);
-        return null;
+        return Character.toUpperCase(d) == 'C' ? cRoot() : null;
     }
 
     private static boolean under(File f, File root) {
@@ -53,11 +59,9 @@ final class WinFs {
         return p.equals(r) || p.startsWith(r + "/");
     }
 
-    /** 'C', 'D' or 0 for paths outside both drives. */
+    /** 'C' or 0 for paths outside the drive. */
     static char driveOf(Context c, File f) {
-        if (under(f, cRoot())) return 'C';
-        if (under(f, home(c))) return 'D';
-        return 0;
+        return under(f, cRoot()) ? 'C' : 0;
     }
 
     static String display(Context c, File f) {
@@ -71,7 +75,7 @@ final class WinFs {
     static File resolve(Context c, File cwd, String arg) throws IOException {
         String a = arg.trim();
         if (a.isEmpty()) return cwd;
-        File home = home(c);
+        File home = userDir(c);
         if (a.equals("~")) return home;
         if (a.startsWith("~/") || a.startsWith("~\\")) return canon(new File(home, a.substring(2).replace('\\', '/')));
         File base;
@@ -172,7 +176,7 @@ final class WinFs {
         return sb.toString();
     }
 
-    /** Like convertPaths, but for commands run in Alpine: C:\\ becomes /sdcard, D:\\ becomes /root. */
+    /** Like convertPaths, but for commands run in a distro: C:\\ becomes /sdcard. */
     static String convertPathsAlpine(String line) {
         Matcher m = WIN_PATH.matcher(line);
         StringBuffer sb = new StringBuffer();
@@ -180,7 +184,6 @@ final class WinFs {
             char d = Character.toLowerCase(m.group(1).charAt(0));
             String rep = m.group();
             if (d == 'c') rep = "/sdcard/" + m.group(2).replace('\\', '/');
-            else if (d == 'd') rep = "/root/" + m.group(2).replace('\\', '/');
             m.appendReplacement(sb, Matcher.quoteReplacement(rep));
         }
         m.appendTail(sb);
@@ -213,8 +216,15 @@ final class WinFs {
         }
     }
 
+    /** Deletes a file or folder tree. Symbolic links are removed, never followed (distro rootfs has absolute ones). */
     static boolean deleteTree(File f) {
-        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        boolean link = false;
+        try {
+            link = OsConstants.S_ISLNK(Os.lstat(f.getPath()).st_mode);
+        } catch (Exception ignored) {
+            // not a link, or not readable: handled below
+        }
+        File[] kids = !link && f.isDirectory() ? f.listFiles() : null;
         boolean ok = true;
         if (kids != null) for (File k : kids) ok &= deleteTree(k);
         return f.delete() && ok;

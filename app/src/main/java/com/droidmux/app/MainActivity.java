@@ -313,13 +313,9 @@ public final class MainActivity extends Activity {
             drawer.closeDrawers();
             showTrash();
         }));
-        side.addView(sideItem(I18n.t("side.alpine"), v -> {
+        side.addView(sideItem(I18n.t("side.distros"), v -> {
             drawer.closeDrawers();
-            showDistro(Distro.ALPINE);
-        }));
-        side.addView(sideItem(I18n.t("side.ubuntu"), v -> {
-            drawer.closeDrawers();
-            showDistro(Distro.UBUNTU);
+            showDistros();
         }));
         side.addView(sideItem(I18n.t("side.settings"), v -> {
             drawer.closeDrawers();
@@ -397,21 +393,62 @@ public final class MainActivity extends Activity {
         return AlpineManager.installed(this, d) && AlpineManager.prootAvailable(this);
     }
 
+    /** Session kinds for Linux are the distro id ("debian") or "root:" + id for a root-named session. */
     private static Distro kindDistro(String kind) {
-        if (kind.equals(Prefs.ALPINE)) return Distro.ALPINE;
-        if (kind.equals(Prefs.UBUNTU)) return Distro.UBUNTU;
-        return null;
+        return Distro.byId(kind.startsWith("root:") ? kind.substring(5) : kind);
+    }
+
+    private void pickRootShell() {
+        final List<Distro> ready = new ArrayList<>();
+        for (Distro d : Distro.values()) if (distroReady(d)) ready.add(d);
+        if (ready.isEmpty()) {
+            new AlertDialog.Builder(this, DIALOG_THEME).setMessage(I18n.t("alp.not_installed_cmd"))
+                    .setPositiveButton(I18n.t("common.ok"), null).show();
+            return;
+        }
+        String[] names = new String[ready.size()];
+        for (int i = 0; i < names.length; i++) names[i] = ready.get(i).label;
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle(I18n.t("pick.root_title"))
+                .setItems(names, (d, w) -> newSession("root:" + ready.get(w).id))
+                .show();
+    }
+
+    private void showDistros() {
+        final Distro[] all = Distro.values();
+        String[] rows = new String[all.length];
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = all[i].label + (distroReady(all[i]) ? "" : "  (" + I18n.t("setup.state.not_installed") + ")");
+        }
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle(I18n.t("side.distros"))
+                .setItems(rows, (d, w) -> showDistro(all[w]))
+                .show();
     }
 
     private void pickShell() {
-        final String[] labels = {I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
-                distroReady(Distro.ALPINE) ? I18n.t("pick.alpine") : I18n.t("pick.alpine_missing"),
-                distroReady(Distro.UBUNTU) ? I18n.t("pick.ubuntu") : I18n.t("pick.ubuntu_missing"),
-                apiReady() ? I18n.t("pick.api", ApiProviders.current(this).label()) : I18n.t("pick.api_missing")};
-        final String[] kinds = {Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE, Prefs.UBUNTU, Prefs.API};
+        final List<String> labels = new ArrayList<>();
+        final List<String> kinds = new ArrayList<>();
+        labels.add(I18n.t("pick.cmd"));
+        kinds.add(Prefs.CMD);
+        labels.add(I18n.t("pick.ps"));
+        kinds.add(Prefs.PS);
+        labels.add(I18n.t("pick.android"));
+        kinds.add(Prefs.LINUX);
+        for (Distro dd : Distro.values()) {
+            labels.add(distroReady(dd) ? dd.label : I18n.t("pick.distro_missing", dd.label));
+            kinds.add(dd.id);
+        }
+        labels.add(I18n.t("pick.root"));
+        kinds.add("rootmenu");
+        labels.add(apiReady() ? I18n.t("pick.api", ApiProviders.current(this).label()) : I18n.t("pick.api_missing"));
+        kinds.add(Prefs.API);
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(I18n.t("pick.title"))
-                .setItems(labels, (d, w) -> newSession(kinds[w]))
+                .setItems(labels.toArray(new String[0]), (d, w) -> {
+                    if (kinds.get(w).equals("rootmenu")) pickRootShell();
+                    else newSession(kinds.get(w));
+                })
                 .show();
     }
 
@@ -449,8 +486,9 @@ public final class MainActivity extends Activity {
             s = new TerminalSession(new WinShell(this, WinShell.Mode.API), 2000, sessionClient);
         } else if (kindDistro(kind) != null) {
             Distro dd = kindDistro(kind);
-            label = (dd == Distro.ALPINE ? "Alpine " : "Ubuntu ") + counter;
-            s = new TerminalSession(new ProotShell(this, dd), 2000, sessionClient);
+            boolean asRoot = kind.startsWith("root:");
+            label = dd.label.split(" ")[0] + (asRoot ? " root " : " ") + counter;
+            s = new TerminalSession(new ProotShell(this, dd, asRoot), 2000, sessionClient);
         } else if (kind.equals(Prefs.LINUX)) {
             label = "Linux " + counter;
             s = new TerminalSession("/system/bin/sh", WinFs.home(this).getAbsolutePath(), new String[]{"sh"},
@@ -717,11 +755,11 @@ public final class MainActivity extends Activity {
 
     private void showDistro(Distro d) {
         if (distroReady(d)) {
-            newSession(d == Distro.ALPINE ? Prefs.ALPINE : Prefs.UBUNTU);
+            newSession(d.id);
             return;
         }
         String msg = AlpineManager.prootAvailable(this)
-                ? I18n.t("distro.not_installed", d.label, d == Distro.ALPINE ? "4 MB" : "30 MB")
+                ? I18n.t("distro.not_installed", d.label, d.approxMb + " MB")
                 : I18n.t("distro.no_proot", AlpineManager.cpuName());
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(d.label)
@@ -822,9 +860,17 @@ public final class MainActivity extends Activity {
         sl.setTextColor(0xFFEEEEEE);
         sl.setPadding(0, dp(14), 0, 0);
         box.addView(sl);
-        final String[] kinds = {Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX, Prefs.ALPINE, Prefs.UBUNTU, Prefs.API};
-        String[] names = {I18n.t("set.ask"), I18n.t("pick.cmd"), I18n.t("pick.ps"), I18n.t("pick.android"),
-                I18n.t("pick.alpine"), I18n.t("pick.ubuntu"), I18n.t("pick.api", "API")};
+        final List<String> kindList = new ArrayList<>(java.util.Arrays.asList(Prefs.ASK, Prefs.CMD, Prefs.PS, Prefs.LINUX));
+        List<String> nameList = new ArrayList<>(java.util.Arrays.asList(I18n.t("set.ask"), I18n.t("pick.cmd"),
+                I18n.t("pick.ps"), I18n.t("pick.android")));
+        for (Distro dd : Distro.values()) {
+            kindList.add(dd.id);
+            nameList.add(dd.label);
+        }
+        kindList.add(Prefs.API);
+        nameList.add(I18n.t("pick.api", "API"));
+        final String[] kinds = kindList.toArray(new String[0]);
+        String[] names = nameList.toArray(new String[0]);
         Spinner sp = new Spinner(this);
         sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
         int sel = 0;

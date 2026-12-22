@@ -59,6 +59,15 @@ final class Prefs {
         sp.edit().putString("main_distro", v).apply();
     }
 
+    /** The account new sessions of a distro use (default droidmux). */
+    String account(String distroId) {
+        return sp.getString("account_" + distroId, Accounts.DEFAULT);
+    }
+
+    void setAccount(String distroId, String name) {
+        sp.edit().putString("account_" + distroId, name).apply();
+    }
+
     boolean keepAlive() {
         return sp.getBoolean("keep_alive", false);
     }
