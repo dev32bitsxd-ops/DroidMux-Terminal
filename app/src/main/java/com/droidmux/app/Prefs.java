@@ -10,6 +10,7 @@ final class Prefs {
     static final String LINUX = "linux";
     static final String ALPINE = "alpine";
     static final String API = "api";
+    static final String UBUNTU = "ubuntu";
 
     private final SharedPreferences sp;
 
@@ -47,6 +48,23 @@ final class Prefs {
 
     void setPermAsked(boolean v) {
         sp.edit().putBoolean("perm_asked", v).apply();
+    }
+
+    /** Distro that runs plain commands (python, git ...): "alpine" or "ubuntu". */
+    String mainDistro() {
+        return sp.getString("main_distro", "alpine");
+    }
+
+    void setMainDistro(String v) {
+        sp.edit().putString("main_distro", v).apply();
+    }
+
+    boolean welcomed() {
+        return sp.getBoolean("welcomed", false);
+    }
+
+    void setWelcomed(boolean v) {
+        sp.edit().putBoolean("welcomed", v).apply();
     }
 
     /** Selected API provider: "shizuku", a package name, or "" for none. */

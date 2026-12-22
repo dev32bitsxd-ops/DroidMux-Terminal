@@ -104,6 +104,28 @@ final class WinShell implements VirtualShell {
             redraw();
             return;
         }
+        Prefs pr = new Prefs(ctx);
+        if (!pr.welcomed()) {
+            pr.setWelcomed(true);
+            if (mode == Mode.POWERSHELL) b.append("\033]11;#012456\007\033]10;#EEEDF0\007");
+            b.append("\033[2J\033[H\033[1;32m").append(I18n.t("welcome.title")).append("\033[0m\r\n");
+            b.append(I18n.t("welcome.about")).append("\r\n");
+            b.append(I18n.t("welcome.version", BuildConfig.VERSION_NAME)).append("\r\n");
+            b.append(I18n.t("welcome.support")).append("\r\n");
+            b.append(I18n.t("welcome.tips", I18n.t("tip.1"))).append("\r\n");
+            if (!WinFs.cRoot().canRead() || WinFs.cRoot().list() == null) {
+                b.append("\r\n").append(I18n.t("sh.banner.noperm1")).append("\r\n");
+                b.append(I18n.t("sh.banner.noperm2")).append("\r\n");
+            }
+            b.append("\r\n");
+            send(b.toString());
+            if (AlpineManager.prootAvailable(ctx) && !AlpineManager.installed(ctx, Distro.ALPINE)) {
+                startAutoSetup();
+            } else {
+                redraw();
+            }
+            return;
+        }
         if (mode == Mode.POWERSHELL) {
             // PowerShell blue, like the real thing.
             b.append("\033]11;#012456\007\033]10;#EEEDF0\007");
@@ -119,9 +141,53 @@ final class WinShell implements VirtualShell {
             b.append("\r\n").append(I18n.t("sh.banner.noperm1")).append("\r\n");
             b.append(I18n.t("sh.banner.noperm2")).append("\r\n");
         }
+        b.append(I18n.t("sh.tip", I18n.t("tip." + (1 + new java.util.Random().nextInt(8))))).append("\r\n");
         b.append("\r\n");
         send(b.toString());
         redraw();
+    }
+
+    /** First launch: install Alpine in the background of the first session, with progress. */
+    private void startAutoSetup() {
+        busy = true;
+        cancel = false;
+        try {
+            worker.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        p(I18n.t("welcome.setup"));
+                        boolean ok = AlpineManager.install(ctx, Distro.ALPINE, new AlpineManager.Out() {
+                            @Override
+                            public void line(String s) {
+                                p(s);
+                            }
+
+                            @Override
+                            public void progress(String s) {
+                                flush();
+                                send("\r\033[2K" + s);
+                            }
+
+                            @Override
+                            public boolean cancelled() {
+                                return cancel;
+                            }
+                        });
+                        p(I18n.t(ok ? "welcome.ready" : "welcome.failed"));
+                    } catch (Throwable t) {
+                        DLog.e("welcome", "auto setup failed", t);
+                        p(I18n.t("err.generic", t.getMessage() == null ? t.toString() : t.getMessage()));
+                    } finally {
+                        flush();
+                        finishCommand();
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            busy = false;
+            redraw();
+        }
     }
 
     @Override
@@ -1205,22 +1271,22 @@ final class WinShell implements VirtualShell {
 
     /** Runs in Alpine when it is installed and has the command, otherwise in the Android shell. */
     private void runExternal(String raw) {
-        if (AlpineManager.installed(ctx) && AlpineManager.prootAvailable(ctx)
-                && AlpineManager.hasCommand(ctx, firstWord(raw))) {
-            runInAlpine(raw);
+        Distro d = AlpineManager.prootAvailable(ctx) ? AlpineManager.forCommand(ctx, firstWord(raw)) : null;
+        if (d != null) {
+            runInLinux(d, raw);
         } else {
             runAndroid(raw);
         }
     }
 
-    private void runInAlpine(String raw) {
+    private void runInLinux(Distro d, String raw) {
         String cmdline = WinFs.convertPathsAlpine(raw);
-        DLog.i("exec", "alpine: " + cmdline + "  (cwd " + cwd + ")");
-        runAlpineArgv(Arrays.asList("/bin/sh", "-c", cmdline));
+        DLog.i("exec", d.id + ": " + cmdline + "  (cwd " + cwd + ")");
+        runLinuxArgv(d, Arrays.asList("/bin/sh", "-c", cmdline));
     }
 
-    private int runAlpineArgv(List<String> guest) {
-        List<String> argv = AlpineManager.command(ctx, AlpineManager.guestPath(ctx, cwd), guest);
+    private int runLinuxArgv(Distro d, List<String> guest) {
+        List<String> argv = AlpineManager.command(ctx, d, AlpineManager.guestPath(ctx, cwd), guest);
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
         return runChild(argv.get(0), ctx.getFilesDir().getAbsolutePath(), argv, env);
     }
@@ -1443,8 +1509,8 @@ final class WinShell implements VirtualShell {
             }
 
             @Override
-            public int runAlpine(List<String> guestArgv) {
-                return runAlpineArgv(guestArgv);
+            public int runLinux(Distro d, List<String> guestArgv) {
+                return runLinuxArgv(d, guestArgv);
             }
         }, name, args);
     }

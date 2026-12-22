@@ -23,6 +23,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Alpine Linux (minirootfs) running under proot. proot, its loader and libtalloc are bundled by CI as
@@ -40,6 +42,7 @@ final class AlpineManager {
     }
 
     static final String BASE = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/";
+    static final String UBUNTU_ROOT = "https://cdimage.ubuntu.com/ubuntu-base/releases/";
     static final String[] GUEST_PATH = {"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"};
 
     private AlpineManager() {
@@ -47,20 +50,36 @@ final class AlpineManager {
 
     // ------------------------------------------------------------------ paths and state
 
-    static File base(Context c) {
-        return new File(c.getFilesDir(), "alpine");
+    static File base(Context c, Distro d) {
+        return new File(c.getFilesDir(), d.id);
     }
 
-    static File rootfs(Context c) {
-        return new File(base(c), "rootfs");
+    static File rootfs(Context c, Distro d) {
+        return new File(base(c, d), "rootfs");
     }
 
-    static File marker(Context c) {
-        return new File(rootfs(c), ".droidmux-installed");
+    static File marker(Context c, Distro d) {
+        return new File(rootfs(c, d), ".droidmux-installed");
     }
 
-    static boolean installed(Context c) {
-        return marker(c).isFile();
+    static boolean installed(Context c, Distro d) {
+        return marker(c, d).isFile();
+    }
+
+    /** The distro used for plain commands: the one chosen in Settings if installed, else the other one, else null. */
+    static Distro mainDistro(Context c) {
+        Distro m = Distro.of(new Prefs(c).mainDistro());
+        if (installed(c, m)) return m;
+        return installed(c, m.other()) ? m.other() : null;
+    }
+
+    /** The installed distro that has {@code name} (main distro first), or null. */
+    static Distro forCommand(Context c, String name) {
+        Distro m = mainDistro(c);
+        if (m == null) return null;
+        if (hasCommand(c, m, name)) return m;
+        Distro o = m.other();
+        return installed(c, o) && hasCommand(c, o, name) ? o : null;
     }
 
     static File libDir(Context c) {
@@ -130,14 +149,14 @@ final class AlpineManager {
      * Full argv (argv[0] = proot) that runs the complete guest command {@code guestArgs} (e.g. /bin/sh -c "...")
      * inside Alpine with a clean guest environment. An empty list starts an interactive login shell.
      */
-    static List<String> command(Context c, String guestCwd, List<String> guestArgs) {
+    static List<String> command(Context c, Distro d, String guestCwd, List<String> guestArgs) {
         List<String> a = new ArrayList<>();
         a.add(proot(c).getAbsolutePath());
         a.add("--kill-on-exit");
         a.add("--link2symlink");
         a.add("-0");
         a.add("-r");
-        a.add(rootfs(c).getAbsolutePath());
+        a.add(rootfs(c, d).getAbsolutePath());
         a.add("-b");
         a.add("/dev");
         a.add("-b");
@@ -155,15 +174,16 @@ final class AlpineManager {
         a.add("HOME=/root");
         a.add("USER=root");
         a.add("LOGNAME=root");
-        a.add("SHELL=/bin/sh");
+        a.add("SHELL=" + d.shell);
         a.add("TERM=xterm-256color");
         a.add("COLORTERM=truecolor");
         a.add("LANG=C.UTF-8");
         a.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         a.add("ENV=/etc/profile.d/droidmux.sh");
         a.add("PIP_BREAK_SYSTEM_PACKAGES=1");
+        a.add("DEBIAN_FRONTEND=noninteractive");
         if (guestArgs.isEmpty()) {
-            a.add("/bin/sh");
+            a.add(d.shell);
             a.add("-l");
         } else {
             a.addAll(guestArgs);
@@ -183,32 +203,44 @@ final class AlpineManager {
     }
 
     /** True when {@code name} is an executable name found in the guest PATH. Uses lstat: guest symlinks are absolute. */
-    static boolean hasCommand(Context c, String name) {
-        if (!installed(c) || !name.matches("[A-Za-z0-9._+-]+")) return false;
-        File root = rootfs(c);
+    static boolean hasCommand(Context c, Distro d, String name) {
+        if (!installed(c, d) || !name.matches("[A-Za-z0-9._+-]+")) return false;
+        File root = rootfs(c, d);
         for (String d : GUEST_PATH) {
             if (lexists(new File(root, d + "/" + name))) return true;
         }
         return false;
     }
 
-    static boolean pkgInstalled(Context c, String pkg) {
-        File db = new File(rootfs(c), "lib/apk/db/installed");
+    static boolean pkgInstalled(Context c, Distro d, String pkg) {
+        boolean alpine = d == Distro.ALPINE;
+        File db = new File(rootfs(c, d), alpine ? "lib/apk/db/installed" : "var/lib/dpkg/status");
         if (!db.isFile()) return false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(db), StandardCharsets.UTF_8))) {
             String l;
-            String want = "P:" + pkg;
-            while ((l = r.readLine()) != null) if (l.equals(want)) return true;
+            if (alpine) {
+                String want = "P:" + pkg;
+                while ((l = r.readLine()) != null) if (l.equals(want)) return true;
+            } else {
+                String want = "Package: " + pkg;
+                boolean cur = false;
+                while ((l = r.readLine()) != null) {
+                    if (l.startsWith("Package: ")) cur = l.equals(want);
+                    else if (cur && l.startsWith("Status: ")) return l.endsWith(" installed") && l.contains("install ok");
+                }
+            }
         } catch (IOException ignored) {
             // treat as not installed
         }
         return false;
     }
 
-    static String version(Context c) {
-        File f = new File(rootfs(c), "etc/alpine-release");
+    static String version(Context c, Distro d) {
         try {
-            return I18n.readText(f).trim();
+            if (d == Distro.ALPINE) return I18n.readText(new File(rootfs(c, d), "etc/alpine-release")).trim();
+            Matcher m = Pattern.compile("PRETTY_NAME=\"?([^\"\n]+)").matcher(
+                    I18n.readText(new File(rootfs(c, d), "etc/os-release")));
+            return m.find() ? m.group(1).replace("Ubuntu ", "").trim() : "?";
         } catch (IOException e) {
             return "?";
         }
@@ -223,10 +255,10 @@ final class AlpineManager {
     }
 
     /** Runs a command in Alpine without a terminal and returns its output. Times out after {@code seconds}. */
-    static Result runCapture(Context c, List<String> guestArgs, int seconds, boolean noSeccomp) {
+    static Result runCapture(Context c, Distro d, List<String> guestArgs, int seconds, boolean noSeccomp) {
         final Result res = new Result();
         try {
-            ProcessBuilder pb = new ProcessBuilder(command(c, "/root", guestArgs));
+            ProcessBuilder pb = new ProcessBuilder(command(c, d, "/root", guestArgs));
             pb.directory(c.getFilesDir());
             pb.redirectErrorStream(true);
             pb.environment().clear();
@@ -287,6 +319,7 @@ final class AlpineManager {
     // ------------------------------------------------------------------ install
 
     private static final class Release {
+        String url;
         String file;
         String sha256;
         long size;
@@ -304,16 +337,54 @@ final class AlpineManager {
         return h;
     }
 
-    private static Release fetchRelease() throws IOException {
-        HttpURLConnection h = open(BASE + "latest-releases.yaml");
-        String text;
+    private static String httpText(String url) throws IOException {
+        HttpURLConnection h = open(url);
         try (InputStream in = h.getInputStream()) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             byte[] b = new byte[8192];
             int n;
-            while ((n = in.read(b)) > 0) o.write(b, 0, n);
-            text = new String(o.toByteArray(), StandardCharsets.UTF_8);
+            while ((n = in.read(b)) > 0) {
+                o.write(b, 0, n);
+                if (o.size() > 4 * 1024 * 1024) throw new IOException("response too large");
+            }
+            return new String(o.toByteArray(), StandardCharsets.UTF_8);
         }
+    }
+
+    /** Latest Ubuntu LTS (YY.04 with an even year) that has an arm64 base image. */
+    private static Release fetchUbuntu() throws IOException {
+        String idx = httpText(UBUNTU_ROOT);
+        List<Integer> years = new ArrayList<>();
+        Matcher m = Pattern.compile("href=\"(\\d{2})\\.04/\"").matcher(idx);
+        while (m.find()) {
+            int y = Integer.parseInt(m.group(1));
+            if (y % 2 == 0 && !years.contains(y)) years.add(y);
+        }
+        java.util.Collections.sort(years, java.util.Collections.<Integer>reverseOrder());
+        for (int i = 0; i < years.size() && i < 3; i++) {
+            String ver = years.get(i) + ".04";
+            String dir = UBUNTU_ROOT + ver + "/release/";
+            try {
+                String sums = httpText(dir + "SHA256SUMS");
+                Matcher sm = Pattern.compile("(?m)^([0-9a-f]{64}) \\*?(ubuntu-base-([0-9.]+)-base-arm64\\.tar\\.gz)\\s*$")
+                        .matcher(sums);
+                if (sm.find()) {
+                    Release r = new Release();
+                    r.sha256 = sm.group(1);
+                    r.file = sm.group(2);
+                    r.version = sm.group(3);
+                    r.url = dir + r.file;
+                    return r;
+                }
+            } catch (IOException e) {
+                DLog.i("alpine", "ubuntu " + ver + " not usable: " + e.getMessage());
+            }
+        }
+        throw new IOException("no Ubuntu LTS base image found");
+    }
+
+    private static Release fetchRelease() throws IOException {
+        String text = httpText(BASE + "latest-releases.yaml");
         Map<String, String> cur = new HashMap<>();
         List<Map<String, String>> blocks = new ArrayList<>();
         for (String l : text.split("\n")) {
@@ -331,6 +402,7 @@ final class AlpineManager {
             if (!"alpine-minirootfs".equals(b.get("flavor"))) continue;
             Release r = new Release();
             r.file = b.containsKey("file") ? b.get("file") : b.get("iso");
+            r.url = BASE + r.file;
             r.sha256 = b.get("sha256");
             r.version = b.get("version");
             try {
@@ -350,17 +422,17 @@ final class AlpineManager {
     }
 
     /** Downloads, verifies and unpacks Alpine, then tests it. Blocking; call from a worker thread. */
-    static boolean install(Context c, Out out) {
+    static boolean install(Context c, Distro d, Out out) {
         try {
             if (!prootAvailable(c)) {
                 out.line(I18n.t("setup.no_proot", cpuName()));
                 return false;
             }
-            DLog.i("alpine", "install start; proot=" + proot(c) + " loader=" + loader(c));
-            out.line(I18n.t("alp.fetch_index"));
+            DLog.i("alpine", "install " + d.id + " start; proot=" + proot(c) + " loader=" + loader(c));
+            out.line(I18n.t("alp.fetch_index", d.label));
             Release rel;
             try {
-                rel = fetchRelease();
+                rel = d == Distro.ALPINE ? fetchRelease() : fetchUbuntu();
             } catch (IOException e) {
                 DLog.e("alpine", "index failed", e);
                 out.line(I18n.t("alp.no_network", e.getMessage()));
@@ -368,12 +440,12 @@ final class AlpineManager {
             }
             DLog.i("alpine", "release " + rel.version + " " + rel.file + " " + rel.size);
 
-            File dl = new File(base(c), "download.tar.gz");
-            base(c).mkdirs();
+            File dl = new File(base(c, d), "download.tar.gz");
+            base(c, d).mkdirs();
             out.line(I18n.t("alp.download", rel.file, rel.size > 0 ? human(rel.size) : "?"));
             String sum;
             try {
-                sum = download(BASE + rel.file, dl, rel.size, out);
+                sum = download(rel.url, dl, rel.size, out);
             } catch (IOException e) {
                 DLog.e("alpine", "download failed", e);
                 out.line(I18n.t("alp.no_network", e.getMessage()));
@@ -394,7 +466,7 @@ final class AlpineManager {
             }
 
             out.line(I18n.t("alp.extract"));
-            File root = rootfs(c);
+            File root = rootfs(c, d);
             if (root.exists()) WinFs.deleteTree(root);
             root.mkdirs();
             int n;
@@ -405,17 +477,17 @@ final class AlpineManager {
             dl.delete();
 
             out.line(I18n.t("alp.configure"));
-            configure(c);
+            configure(c, d);
 
             out.line(I18n.t("alp.test"));
-            if (!selfTest(c, out)) {
+            if (!selfTest(c, d, out)) {
                 out.line(I18n.t("alp.fail_test"));
                 return false;
             }
-            try (OutputStream o = new FileOutputStream(marker(c))) {
-                o.write(("alpine " + rel.version + "\n").getBytes(StandardCharsets.UTF_8));
+            try (OutputStream o = new FileOutputStream(marker(c, d))) {
+                o.write((d.id + " " + rel.version + "\n").getBytes(StandardCharsets.UTF_8));
             }
-            out.line(I18n.t("alp.ok", version(c)));
+            out.line(I18n.t("alp.ok", d.label, version(c, d)));
             return true;
         } catch (IOException | RuntimeException e) {
             DLog.e("alpine", "install failed", e);
@@ -462,8 +534,9 @@ final class AlpineManager {
         }
     }
 
-    private static void configure(Context c) throws IOException {
-        File r = rootfs(c);
+    private static void configure(Context c, Distro d) throws IOException {
+        File r = rootfs(c, d);
+        new File(r, "etc/resolv.conf").delete(); // may be a dangling symlink (Ubuntu)
         write(new File(r, "etc/resolv.conf"), "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         write(new File(r, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
         write(new File(r, "etc/profile.d/droidmux.sh"),
@@ -480,12 +553,19 @@ final class AlpineManager {
             DLog.e("alpine", "chmod tmp failed", e);
         }
         new File(r, "root").mkdirs();
+        if (d == Distro.UBUNTU) {
+            // apt drops privileges to _apt, which proot cannot do; and no services may start in a chroot.
+            write(new File(r, "etc/apt/apt.conf.d/99droidmux"), "APT::Sandbox::User \"root\";\n");
+            File policy = new File(r, "usr/sbin/policy-rc.d");
+            write(policy, "#!/bin/sh\nexit 101\n");
+            policy.setExecutable(true, false);
+        }
     }
 
-    private static boolean selfTest(Context c, Out out) {
+    private static boolean selfTest(Context c, Distro d, Out out) {
         boolean noSeccomp = false;
         for (int attempt = 0; attempt < 2; attempt++) {
-            Result r = runCapture(c, Arrays.asList("/bin/sh", "-c", "echo droidmux-proot-ok"), 40, noSeccomp);
+            Result r = runCapture(c, d, Arrays.asList("/bin/sh", "-c", "echo droidmux-proot-ok"), 40, noSeccomp);
             DLog.i("alpine", "self-test attempt " + attempt + " noSeccomp=" + noSeccomp + " code=" + r.code
                     + " timedOut=" + r.timedOut + " output=" + r.output.trim());
             if (r.output.contains("droidmux-proot-ok")) {
