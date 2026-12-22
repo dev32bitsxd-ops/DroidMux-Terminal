@@ -68,6 +68,32 @@ final class Prefs {
         sp.edit().putString("account_" + distroId, name).apply();
     }
 
+    /** Open full-screen programs (browsh, htop ...) in their own Window session automatically. */
+    boolean windowAuto() {
+        return sp.getBoolean("window_auto", true);
+    }
+
+    void setWindowAuto(boolean v) {
+        sp.edit().putBoolean("window_auto", v).apply();
+    }
+
+    String windowAutoList() {
+        return sp.getString("window_auto_list", "browsh,htop,btop,mc,w3m,lynx");
+    }
+
+    void setWindowAutoList(String v) {
+        sp.edit().putString("window_auto_list", v).apply();
+    }
+
+    /** Font size (sp) used in Window sessions. */
+    int windowFont() {
+        return sp.getInt("window_font", fontSize());
+    }
+
+    void setWindowFont(int v) {
+        sp.edit().putInt("window_font", Math.max(6, Math.min(32, v))).apply();
+    }
+
     boolean keepAlive() {
         return sp.getBoolean("keep_alive", false);
     }

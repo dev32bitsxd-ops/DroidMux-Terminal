@@ -21,6 +21,11 @@ final class ProotShell implements VirtualShell {
     private final Context ctx;
     private final Distro distro;
     private final boolean asRoot;
+    /** Window mode: run this command line instead of an interactive shell. Null for normal sessions. */
+    private final String cmdline;
+    private final String cwdGuest;
+    private boolean waitKey;
+    private int exitStatus;
     private final Object lock = new Object();
     private VirtualHost host;
     private volatile PtyProcess proc;
@@ -38,9 +43,15 @@ final class ProotShell implements VirtualShell {
     };
 
     ProotShell(Context ctx, Distro distro, boolean asRoot) {
+        this(ctx, distro, asRoot, null, null);
+    }
+
+    ProotShell(Context ctx, Distro distro, boolean asRoot, String cmdline, String cwdGuest) {
         this.ctx = ctx.getApplicationContext();
         this.distro = distro;
         this.asRoot = asRoot;
+        this.cmdline = cmdline;
+        this.cwdGuest = cwdGuest;
     }
 
     private void send(String s) {
@@ -55,7 +66,14 @@ final class ProotShell implements VirtualShell {
         DLog.i("shell", "start " + distro.id + " " + columns + "x" + rows);
         Accounts.Account acct = asRoot ? Accounts.root(ctx, distro) : Accounts.resolve(ctx, distro);
         DLog.i("profile", "session " + distro.id + " as " + acct.name + " uid " + acct.uid + " home " + acct.home);
-        List<String> argv = AlpineManager.command(ctx, distro, acct, null, new ArrayList<String>());
+        AlpineManager.refreshProfile(ctx, distro);
+        List<String> guest = new ArrayList<>();
+        if (cmdline != null) {
+            guest.add("/bin/sh");
+            guest.add("-c");
+            guest.add(cmdline);
+        }
+        List<String> argv = AlpineManager.command(ctx, distro, acct, cwdGuest, guest);
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
         final String text = I18n.t("proot.starting", distro.label);
         Thread spinner = new Thread(new Runnable() {
@@ -102,6 +120,13 @@ final class ProotShell implements VirtualShell {
                                     send("\r\033[2K\033[31m" + I18n.t("proot.start_failed", distro.label, status)
                                             + "\033[0m\r\n");
                                 }
+                                if (cmdline != null && (failed || status != 0)) {
+                                    // a Window that ended with an error stays until a key is pressed, so the message can be read
+                                    send("\r\n\033[33m" + I18n.t("window.exit", status) + "\033[0m\r\n");
+                                    waitKey = true;
+                                    exitStatus = status;
+                                    return;
+                                }
                             }
                             if (!failed) finish(status);
                         }
@@ -126,6 +151,10 @@ final class ProotShell implements VirtualShell {
 
     @Override
     public void onInput(byte[] data, int offset, int count) {
+        if (waitKey) {
+            finish(exitStatus);
+            return;
+        }
         PtyProcess p = proc;
         if (p != null) p.write(data, offset, count);
     }

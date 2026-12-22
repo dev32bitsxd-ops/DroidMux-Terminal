@@ -175,6 +175,14 @@ final class AlpineManager {
         a.add("/sys");
         a.add("-b");
         a.add(WinFs.cRoot().getAbsolutePath() + ":/sdcard");
+        File shm = new File(c.getFilesDir(), "shm"); // Android has no /dev/shm; Firefox and others want one
+        shm.mkdirs();
+        shm.setReadable(true, false);
+        shm.setWritable(true, false);
+        shm.setExecutable(true, false);
+        a.add("-b");
+        a.add(shm.getAbsolutePath() + ":/dev/shm");
+        a.addAll(ProcFix.binds(c)); // after "-b /proc" so the fake files win
         a.add("-w");
         a.add(guestCwd == null ? acct.home : guestCwd);
         a.add("/usr/bin/env");
@@ -190,6 +198,12 @@ final class AlpineManager {
         a.add("ENV=/etc/profile.d/droidmux.sh");
         a.add("PIP_BREAK_SYSTEM_PACKAGES=1");
         a.add("DEBIAN_FRONTEND=noninteractive");
+        a.add("HOSTNAME=" + hostName());
+        a.add("MOZ_DISABLE_CONTENT_SANDBOX=1");
+        a.add("MOZ_DISABLE_GMP_SANDBOX=1");
+        a.add("MOZ_DISABLE_RDD_SANDBOX=1");
+        a.add("MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1");
+        a.add("MOZ_DISABLE_UTILITY_SANDBOX=1");
         if (guestArgs.isEmpty()) {
             a.add(d.shell);
             a.add("-l");
@@ -659,10 +673,7 @@ final class AlpineManager {
         new File(r, "etc/resolv.conf").delete(); // may be a dangling symlink
         write(new File(r, "etc/resolv.conf"), "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         write(new File(r, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
-        write(new File(r, "etc/profile.d/droidmux.sh"),
-                "export PS1='\\[\\e[32m\\]\\u@droidmux\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]\\$ '\n"
-                        + "export LANG=C.UTF-8\n"
-                        + "alias ll='ls -la'\n");
+        refreshProfile(c, d);
         new File(r, "tmp").mkdirs();
         new File(r, "tmp").setReadable(true, false);
         new File(r, "tmp").setWritable(true, false);
@@ -683,6 +694,41 @@ final class AlpineManager {
             policy.setExecutable(true, false);
         } else if (d.pm == Distro.Pm.PACMAN) {
             configurePacman(r);
+        }
+    }
+
+    /** DroidME-<Android version>, e.g. DroidME-13. Spaces are not allowed in host names. */
+    static String hostName() {
+        String v = Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE.replaceAll("[^A-Za-z0-9.]", "");
+        return "DroidME-" + (v.isEmpty() ? String.valueOf(Build.VERSION.SDK_INT) : v);
+    }
+
+    /**
+     * Rewrites the files that depend on settings or on the Android version: prompt, host name and the aliases that
+     * open full-screen programs in a Window. Cheap; called every time a session starts.
+     */
+    static void refreshProfile(Context c, Distro d) {
+        try {
+            File r = rootfs(c, d);
+            String h = hostName();
+            Prefs p = new Prefs(c);
+            StringBuilder sh = new StringBuilder();
+            sh.append("export PS1='\\[\\e[32m\\]\\u@").append(h)
+                    .append("\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]\\$ '\n");
+            sh.append("export LANG=C.UTF-8\nexport HOSTNAME=").append(h).append('\n');
+            sh.append("alias ll='ls -la'\n");
+            sh.append("run() { command \"$@\"; }\n");
+            if (p.windowAuto()) {
+                for (String name : p.windowAutoList().split(",")) {
+                    if (name.matches("[A-Za-z0-9._+-]+")) sh.append("alias ").append(name).append("='start ")
+                            .append(name).append("'\n");
+                }
+            }
+            write(new File(r, "etc/profile.d/droidmux.sh"), sh.toString());
+            write(new File(r, "etc/hostname"), h + "\n");
+            write(new File(r, "etc/hosts"), "127.0.0.1 localhost " + h + "\n::1 localhost " + h + "\n");
+        } catch (IOException | RuntimeException e) {
+            DLog.e("profile", "refreshProfile failed", e);
         }
     }
 

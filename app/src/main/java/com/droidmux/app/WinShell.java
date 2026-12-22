@@ -1272,7 +1272,10 @@ final class WinShell implements VirtualShell {
     /** Runs in Alpine when it is installed and has the command, otherwise in the Android shell. */
     private void runExternal(String raw) {
         Distro d = AlpineManager.prootAvailable(ctx) ? AlpineManager.forCommand(ctx, firstWord(raw)) : null;
-        if (d != null) {
+        if (d != null && DmCommands.opensInWindow(ctx, firstWord(raw))) {
+            p(I18n.t("window.opening", firstWord(raw)));
+            AppBridge.openWindow(d, AlpineManager.guestPath(ctx, d, cwd), WinFs.convertPathsAlpine(raw));
+        } else if (d != null) {
             runInLinux(d, raw);
         } else {
             runAndroid(raw);

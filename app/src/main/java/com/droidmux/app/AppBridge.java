@@ -46,6 +46,18 @@ final class AppBridge {
         });
     }
 
+    /** Opens a Window session that runs {@code cmdline} (already shell-quoted) in a distro. */
+    static void openWindow(final Distro d, final String guestCwd, final String cmdline) {
+        final MainActivity a = activity;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                a.openWindow(d, guestCwd, cmdline);
+            }
+        });
+    }
+
     static void openApiSession() {
         final MainActivity a = activity;
         if (a == null) return;

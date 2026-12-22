@@ -53,6 +53,18 @@ final class I18n {
         e("side.new_session", "New Session");
         e("side.keyboard", "Keyboard");
         e("side.trash", "Trash");
+        e("side.windows", "Windows");
+        e("set.window_auto", "Open full-screen programs (browsh, htop...) in a Window automatically");
+        e("window.usage", "Usage: start <program> [arguments]   opens the program in its own Window session");
+        e("window.run_usage", "Usage: run <program> [arguments]   runs it here even if it normally opens in a Window");
+        e("window.opening", "Opening %s in a Window...");
+        e("window.exit", "[Process exited with code %s. Press any key to close this Window.]");
+        e("window.auto_usage", "Usage: droidmux-window auto [list | add <program> | remove <program> | on | off]");
+        e("window.auto_list", "Programs that open in a Window automatically (%s): %s");
+        e("window.auto_on", "Programs on the list now open in a Window.");
+        e("window.auto_off", "Automatic Windows are off. Use start <program> to open one.");
+        e("window.auto_added", "%s will open in a Window.");
+        e("window.auto_removed", "%s will run in the current session again.");
         e("side.distros", "Linux distros");
         e("pick.distro_missing", "%s (not installed)");
         e("pick.root", "Linux root shell...");
@@ -237,6 +249,9 @@ final class I18n {
                 + "  droidmux-setup-components   install Linux distros and packages\n"
                 + "  droidmux-profile [list|create|delete|default] [name] [--distro id]   accounts per distro\n"
                 + "  droidmux-distro [list|remove id]   list or remove installed distros\n"
+                + "  start <program>             open a program in its own Window session\n"
+                + "  run <program>               run it here (skips the automatic Window)\n"
+                + "  droidmux-window auto [list|add|remove|on|off]   programs that open in a Window\n"
                 + "  droidmux-setup-lang [file]  install a language file (JSON)\n"
                 + "  droidmux-change-lang [code] switch language\n"
                 + "  droidmux-setup-api [pkg]    choose the API provider (Shizuku or any provider app)\n"

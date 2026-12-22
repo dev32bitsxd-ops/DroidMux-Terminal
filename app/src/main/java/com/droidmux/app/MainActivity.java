@@ -25,6 +25,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -72,6 +73,11 @@ public final class MainActivity extends Activity {
     private boolean ctrl;
     private boolean alt;
     private TerminalSession current;
+    private LinearLayout keyBox;
+    private LinearLayout windowRow;
+    private Button fsBtn;
+    private boolean fullscreen;
+    private boolean landscape;
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -81,6 +87,7 @@ public final class MainActivity extends Activity {
         DLog.init(this);
         I18n.init(this);
         if (new Prefs(this).keepAlive()) KeepAliveService.start(this);
+        WindowBroker.start(this);
         AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());
         prefs = new Prefs(this);
@@ -128,7 +135,8 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (drawer.isDrawerOpen(Gravity.START)) drawer.closeDrawers();
+        if (fullscreen) setFullscreen(false);
+        else if (drawer.isDrawerOpen(Gravity.START)) drawer.closeDrawers();
         else moveTaskToBack(true);
     }
 
@@ -156,10 +164,24 @@ public final class MainActivity extends Activity {
         terminal.setFocusable(true);
         terminal.setFocusableInTouchMode(true);
         content.addView(terminal, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        content.addView(buildKeyRows(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        keyBox = buildKeyRows();
+        content.addView(keyBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        drawer.addView(content, new DrawerLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        FrameLayout root = new FrameLayout(this);
+        root.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        fsBtn = new Button(this);
+        fsBtn.setText("\u2922");
+        fsBtn.setAllCaps(false);
+        fsBtn.setAlpha(0.5f);
+        fsBtn.setVisibility(View.GONE);
+        fsBtn.setOnClickListener(v -> setFullscreen(false));
+        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.END);
+        fl.setMargins(0, dp(4), dp(4), 0);
+        root.addView(fsBtn, fl);
+
+        drawer.addView(root, new DrawerLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         sidebar = buildSidebar();
         drawer.addView(sidebar, new DrawerLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.MATCH_PARENT,
@@ -224,7 +246,71 @@ public final class MainActivity extends Activity {
         key(r2, "END", () -> sendKey(KeyEvent.KEYCODE_MOVE_END));
         key(r2, "PGDN", () -> sendKey(KeyEvent.KEYCODE_PAGE_DOWN));
         box.addView(r2);
+
+        windowRow = new LinearLayout(this);
+        key(windowRow, "A-", () -> windowFont(-1));
+        key(windowRow, "A+", () -> windowFont(1));
+        key(windowRow, "\u26F6", () -> setFullscreen(true));
+        key(windowRow, "\u27F3", this::toggleLandscape);
+        key(windowRow, "\u2715", () -> {
+            if (current != null) current.finishIfRunning();
+        });
+        windowRow.setVisibility(View.GONE);
+        box.addView(windowRow);
         return box;
+    }
+
+    private static boolean isWindow(TerminalSession s) {
+        return s != null && s.mSessionName != null && s.mSessionName.startsWith("Window ");
+    }
+
+    private void windowFont(int delta) {
+        prefs.setWindowFont(prefs.windowFont() + delta);
+        terminal.setTextSize((int) (prefs.windowFont() * getResources().getDisplayMetrics().density));
+        terminal.onScreenUpdated();
+    }
+
+    private void setFullscreen(boolean on) {
+        fullscreen = on;
+        keyBox.setVisibility(on ? View.GONE : View.VISIBLE);
+        fsBtn.setVisibility(on ? View.VISIBLE : View.GONE);
+        getWindow().getDecorView().setSystemUiVisibility(on
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                : View.SYSTEM_UI_FLAG_VISIBLE);
+        terminal.requestFocus();
+    }
+
+    private void toggleLandscape() {
+        landscape = !landscape;
+        setRequestedOrientation(landscape ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+
+    /** Opens a Window session: one program, own number (the lowest free one), closes itself when it ends. */
+    void openWindow(Distro d, String guestCwd, String cmdline) {
+        if (!distroReady(d)) return;
+        boolean[] used = new boolean[SESSIONS.size() + 2];
+        for (TerminalSession t : SESSIONS) {
+            if (!isWindow(t)) continue;
+            try {
+                String num = t.mSessionName.substring(7).split("[: ]")[0];
+                int n = Integer.parseInt(num);
+                if (n >= 1 && n < used.length) used[n] = true;
+            } catch (RuntimeException ignored) {
+                // not numbered, ignore
+            }
+        }
+        int n = 1;
+        while (n < used.length && used[n]) n++;
+        String prog = cmdline.replace("'", "").trim().split("\\s+")[0];
+        int slash = prog.lastIndexOf('/');
+        if (slash >= 0) prog = prog.substring(slash + 1);
+        TerminalSession s = new TerminalSession(new ProotShell(this, d, false, cmdline, guestCwd), 2000, sessionClient);
+        s.mSessionName = "Window " + n + ": " + prog;
+        SESSIONS.add(s);
+        DLog.i("window", "open " + s.mSessionName + " in " + d.id + " cwd " + guestCwd);
+        switchTo(s);
     }
 
     private boolean canType() {
@@ -326,7 +412,18 @@ public final class MainActivity extends Activity {
 
     private void refreshSessionList() {
         sessionList.removeAllViews();
-        for (final TerminalSession s : SESSIONS) {
+        boolean headed = false;
+        for (int pass = 0; pass < 2; pass++) for (final TerminalSession s : SESSIONS) {
+            if (isWindow(s) != (pass == 1)) continue;
+            if (pass == 1 && !headed) {
+                headed = true;
+                TextView h = new TextView(this);
+                h.setText(I18n.t("side.windows"));
+                h.setTextColor(GREEN);
+                h.setTextSize(13);
+                h.setPadding(dp(16), dp(14), dp(16), dp(4));
+                sessionList.addView(h);
+            }
             TextView t = sideItem((s == current ? "\u25B6  " : "     ") + s.mSessionName, v -> {
                 switchTo(s);
                 drawer.closeDrawers();
@@ -506,6 +603,9 @@ public final class MainActivity extends Activity {
 
     private void switchTo(TerminalSession s) {
         current = s;
+        boolean win = isWindow(s);
+        windowRow.setVisibility(win ? View.VISIBLE : View.GONE);
+        terminal.setTextSize(win ? (int) (prefs.windowFont() * getResources().getDisplayMetrics().density) : fontPx());
         terminal.attachSession(s);
         terminal.onScreenUpdated();
         terminal.requestFocus();
@@ -898,6 +998,14 @@ public final class MainActivity extends Activity {
             applyEdgeSwipe();
         });
         box.addView(edge);
+
+        Switch winAuto = new Switch(this);
+        winAuto.setText(I18n.t("set.window_auto"));
+        winAuto.setTextColor(0xFFEEEEEE);
+        winAuto.setChecked(prefs.windowAuto());
+        winAuto.setPadding(0, dp(6), 0, dp(6));
+        winAuto.setOnCheckedChangeListener((v, on) -> prefs.setWindowAuto(on));
+        box.addView(winAuto);
 
         TextView ml = new TextView(this);
         ml.setText(I18n.t("set.main_distro"));

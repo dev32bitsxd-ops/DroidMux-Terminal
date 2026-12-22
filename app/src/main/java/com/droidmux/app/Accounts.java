@@ -163,7 +163,7 @@ final class Accounts {
             new File(AlpineManager.rootfs(c, d), "root").mkdirs();
             if (d == AlpineManager.mainDistro(c)) migrateLegacy(c, home);
             skeleton(home);
-            installSudoShim(c, d);
+            installHelpers(c, d);
             ensured.add(d.id);
         } catch (IOException | RuntimeException e) {
             DLog.e("profile", d.id + ": ensure failed", e);
@@ -185,28 +185,61 @@ final class Accounts {
                 "[ -f /etc/profile.d/droidmux.sh ] && . /etc/profile.d/droidmux.sh\n");
     }
 
-    private static void installSudoShim(Context c, Distro d) throws IOException {
-        File sudo = new File(AlpineManager.rootfs(c, d), "usr/local/bin/sudo");
-        if (sudo.exists()) return;
-        sudo.getParentFile().mkdirs();
-        try (OutputStream o = new FileOutputStream(sudo)) {
-            o.write(("#!/bin/sh\n"
-                    + "# DroidMux: proot cannot run real sudo (no setuid). The droidmux and root accounts already\n"
-                    + "# have full rights here, so this helper just runs the command.\n"
-                    + "while [ $# -gt 0 ]; do\n"
-                    + "  case \"$1\" in\n"
-                    + "    -i|-s) shift; if [ $# -eq 0 ]; then exec \"${SHELL:-/bin/sh}\" -l; else exec \"$@\"; fi ;;\n"
-                    + "    -u|-g) shift; [ $# -gt 0 ] && shift; echo 'sudo: DroidMux ignores -u/-g' >&2 ;;\n"
-                    + "    --) shift; break ;;\n"
-                    + "    -*) shift ;;\n"
-                    + "    *) break ;;\n"
-                    + "  esac\n"
-                    + "done\n"
-                    + "[ $# -gt 0 ] || { echo 'usage: sudo command' >&2; exit 1; }\n"
-                    + "exec \"$@\"\n").getBytes(StandardCharsets.UTF_8));
+    private static void helper(Context c, Distro d, String name, String text) throws IOException {
+        File f = new File(AlpineManager.rootfs(c, d), "usr/local/bin/" + name);
+        f.getParentFile().mkdirs();
+        try (OutputStream o = new FileOutputStream(f)) {
+            o.write(text.getBytes(StandardCharsets.UTF_8));
         }
-        sudo.setExecutable(true, false);
-        sudo.setReadable(true, false);
+        f.setExecutable(true, false);
+        f.setReadable(true, false);
+    }
+
+    /** Small scripts in /usr/local/bin: sudo, start (opens a Window), uname and hostname (show the DroidMux name). */
+    private static void installHelpers(Context c, Distro d) throws IOException {
+        helper(c, d, "sudo", "#!/bin/sh\n"
+                + "# DroidMux: proot cannot run real sudo (no setuid). The droidmux and root accounts already\n"
+                + "# have full rights here, so this helper just runs the command.\n"
+                + "while [ $# -gt 0 ]; do\n"
+                + "  case \"$1\" in\n"
+                + "    -i|-s) shift; if [ $# -eq 0 ]; then exec \"${SHELL:-/bin/sh}\" -l; else exec \"$@\"; fi ;;\n"
+                + "    -u|-g) shift; [ $# -gt 0 ] && shift; echo 'sudo: DroidMux ignores -u/-g' >&2 ;;\n"
+                + "    --) shift; break ;;\n"
+                + "    -*) shift ;;\n"
+                + "    *) break ;;\n"
+                + "  esac\n"
+                + "done\n"
+                + "[ $# -gt 0 ] || { echo 'usage: sudo command' >&2; exit 1; }\n"
+                + "exec \"$@\"\n");
+        helper(c, d, "start", "#!/bin/sh\n"
+                + "# DroidMux: open a program in its own Window session.\n"
+                + "[ $# -gt 0 ] || { echo 'usage: start <program> [arguments]' >&2; exit 1; }\n"
+                + "dir=/tmp/.droidmux-ipc\n"
+                + "mkdir -p \"$dir\" || exit 1\n"
+                + "line=''\n"
+                + "for a in \"$@\"; do\n"
+                + "  q=$(printf '%s' \"$a\" | sed \"s/'/'\\\\\\\\''/g\")\n"
+                + "  line=\"$line '$q'\"\n"
+                + "done\n"
+                + "f=\"$dir/req.$$.$(date +%s)\"\n"
+                + "{ printf '%s\\n' \"$PWD\"; printf '%s\\n' \"$line\"; } > \"$f.tmp\" && mv \"$f.tmp\" \"$f\"\n"
+                + "echo \"[DroidMux] opening a Window: $1\"\n");
+        String h = AlpineManager.hostName();
+        helper(c, d, "hostname", "#!/bin/sh\n"
+                + "# DroidMux: the kernel host name cannot be changed by apps, so report the DroidMux one.\n"
+                + "cat /etc/hostname 2>/dev/null || echo " + h + "\n");
+        helper(c, d, "uname", "#!/bin/sh\n"
+                + "# DroidMux: like uname, but the node name shows as the DroidMux host name.\n"
+                + "real=/usr/bin/uname; [ -x \"$real\" ] || real=/bin/uname\n"
+                + "hit=0\n"
+                + "for a in \"$@\"; do\n"
+                + "  case \"$a\" in -a|--all|--nodename|-[!-]*[an]*) hit=1 ;; esac\n"
+                + "done\n"
+                + "[ $hit = 1 ] || exec \"$real\" \"$@\"\n"
+                + "node=$(\"$real\" -n)\n"
+                + "h=$(cat /etc/hostname 2>/dev/null || echo " + h + ")\n"
+                + "\"$real\" \"$@\" | sed \"s/$node/$h/\"\n");
+        new File(AlpineManager.rootfs(c, d), "tmp/.droidmux-ipc").mkdirs();
     }
 
     // ------------------------------------------------------------------ old shared home

@@ -49,6 +49,9 @@ final class DmCommands {
             case "droidmux-thermal":
             case "droidmux-profile":
             case "droidmux-distro":
+            case "droidmux-window":
+            case "start":
+            case "run":
             case "winget":
                 return true;
             default:
@@ -57,7 +60,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "start", "run", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -91,6 +94,15 @@ final class DmCommands {
                     break;
                 case "droidmux-distro":
                     distroCmd(ctx, con, args);
+                    break;
+                case "droidmux-window":
+                    windowCmd(ctx, con, args);
+                    break;
+                case "start":
+                    startWindow(ctx, con, args);
+                    break;
+                case "run":
+                    runInline(ctx, con, args);
                     break;
                 case "winget":
                     winget(ctx, con, args);
@@ -879,5 +891,115 @@ final class DmCommands {
             return;
         }
         con.print(I18n.t("distro.usage"));
+    }
+
+    // ------------------------------------------------------------------ Window sessions
+
+    private static String shq(String a) {
+        return "'" + a.replace("'", "'\\''") + "'";
+    }
+
+    private static String quoteArgs(List<String> args) {
+        StringBuilder b = new StringBuilder();
+        for (String a : args) {
+            if (b.length() > 0) b.append(' ');
+            b.append(shq(a));
+        }
+        return b.toString();
+    }
+
+    /** The distro that should run a program: the one that has it (main first), else the main distro. */
+    private static Distro distroFor(Context ctx, String program) {
+        Distro d = AlpineManager.forCommand(ctx, program);
+        return d != null ? d : AlpineManager.mainDistro(ctx);
+    }
+
+    private static void startWindow(Context ctx, Console con, List<String> args) {
+        if (args.isEmpty()) {
+            con.print(I18n.t("window.usage"));
+            return;
+        }
+        if (!AlpineManager.prootAvailable(ctx)) {
+            con.print(I18n.t("alp.not_installed_cmd"));
+            return;
+        }
+        Distro d = distroFor(ctx, args.get(0));
+        if (d == null) {
+            con.print(I18n.t("alp.not_installed_cmd"));
+            return;
+        }
+        List<String> conv = new ArrayList<>();
+        for (String a : args) conv.add(WinFs.convertPathsAlpine(a));
+        con.print(I18n.t("window.opening", args.get(0)));
+        AppBridge.openWindow(d, AlpineManager.guestPath(ctx, d, con.cwd()), quoteArgs(conv));
+    }
+
+    /** Runs a program in the current session, even when it is on the list that normally opens a Window. */
+    private static void runInline(Context ctx, Console con, List<String> args) {
+        if (args.isEmpty()) {
+            con.print(I18n.t("window.run_usage"));
+            return;
+        }
+        Distro d = AlpineManager.prootAvailable(ctx) ? distroFor(ctx, args.get(0)) : null;
+        if (d == null) {
+            con.print(I18n.t("alp.not_installed_cmd"));
+            return;
+        }
+        List<String> conv = new ArrayList<>();
+        for (String a : args) conv.add(WinFs.convertPathsAlpine(a));
+        con.runLinux(d, Arrays.asList("/bin/sh", "-c", quoteArgs(conv)));
+    }
+
+    /** True when {@code program} is on the list that opens in a Window automatically (and the feature is on). */
+    static boolean opensInWindow(Context ctx, String program) {
+        Prefs p = new Prefs(ctx);
+        if (!p.windowAuto()) return false;
+        for (String n : p.windowAutoList().split(",")) if (n.equals(program)) return true;
+        return false;
+    }
+
+    private static void windowCmd(Context ctx, Console con, List<String> args) {
+        Prefs p = new Prefs(ctx);
+        String verb = args.isEmpty() ? "auto" : args.get(0).toLowerCase(Locale.ROOT);
+        if (!verb.equals("auto")) {
+            con.print(I18n.t("window.auto_usage"));
+            return;
+        }
+        String sub = args.size() < 2 ? "list" : args.get(1).toLowerCase(Locale.ROOT);
+        List<String> names = new ArrayList<>();
+        for (String n : p.windowAutoList().split(",")) if (!n.isEmpty()) names.add(n);
+        switch (sub) {
+            case "list":
+                con.print(I18n.t("window.auto_list", p.windowAuto() ? "on" : "off", names.isEmpty() ? "-" : join(names)));
+                break;
+            case "on":
+                p.setWindowAuto(true);
+                con.print(I18n.t("window.auto_on"));
+                break;
+            case "off":
+                p.setWindowAuto(false);
+                con.print(I18n.t("window.auto_off"));
+                break;
+            case "add":
+            case "remove": {
+                if (args.size() < 3 || !args.get(2).matches("[A-Za-z0-9._+-]+")) {
+                    con.print(I18n.t("window.auto_usage"));
+                    return;
+                }
+                String n = args.get(2);
+                if (sub.equals("add")) {
+                    if (!names.contains(n)) names.add(n);
+                } else {
+                    names.remove(n);
+                }
+                StringBuilder b = new StringBuilder();
+                for (String x : names) b.append(b.length() > 0 ? "," : "").append(x);
+                p.setWindowAutoList(b.toString());
+                con.print(I18n.t(sub.equals("add") ? "window.auto_added" : "window.auto_removed", n));
+                break;
+            }
+            default:
+                con.print(I18n.t("window.auto_usage"));
+        }
     }
 }
