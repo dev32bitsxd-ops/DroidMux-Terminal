@@ -140,7 +140,7 @@ final class Flasher {
                 size = f.length();
             } else if (kind == 2) {
                 try (SeekableXZInputStream s = new SeekableXZInputStream(new SeekableFileInputStream(f))) {
-                    size = s.getUncompressedSize();
+                    size = s.length();
                 }
             } else {
                 // The gzip trailer holds the size modulo 4 GiB: a hint, never smaller than the truth only if it is non-zero.
