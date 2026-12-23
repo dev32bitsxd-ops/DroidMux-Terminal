@@ -50,6 +50,7 @@ final class DmCommands {
             case "droidmux-profile":
             case "droidmux-distro":
             case "droidmux-window":
+            case "droidmux-flash":
             case "start":
             case "run":
             case "winget":
@@ -60,7 +61,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "start", "run", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "start", "run", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -97,6 +98,9 @@ final class DmCommands {
                     break;
                 case "droidmux-window":
                     windowCmd(ctx, con, args);
+                    break;
+                case "droidmux-flash":
+                    Flasher.command(ctx, con, args);
                     break;
                 case "start":
                     startWindow(ctx, con, args);

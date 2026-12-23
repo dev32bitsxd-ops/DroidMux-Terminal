@@ -65,6 +65,73 @@ final class I18n {
         e("window.auto_off", "Automatic Windows are off. Use start <program> to open one.");
         e("window.auto_added", "%s will open in a Window.");
         e("window.auto_removed", "%s will run in the current session again.");
+        e("flash.help", "droidmux-flash: write disk images to USB flash drives and SD card readers (OTG)\n"
+                + "  droidmux-flash list                          show attached USB drives\n"
+                + "  droidmux-flash write <image> [--device N] [--no-verify] [--dry-run]\n"
+                + "  droidmux-flash verify <image> [--device N]   compare a drive with an image\n"
+                + "  droidmux-flash restore <backup.bin> [--device N]\n"
+                + "Images: .img .iso .img.gz .img.xz. Internal storage is never offered.\n"
+                + "Every write first saves the first 16 MiB of the drive to C:\\DroidMux\\flash-backup and asks you to type the drive name.");
+        e("flash.no_device", "No USB drive found. Connect it with an OTG adapter, enable OTG in the phone settings (Vivo: Settings > More settings > OTG), and make sure it is not busy.");
+        e("flash.permission", "[%d] Android will ask for permission to use this drive. Tap OK in the dialog...");
+        e("flash.denied", "[%d] Permission was not granted.");
+        e("flash.open_failed", "[%d] Cannot open the drive: %s");
+        e("flash.row", "  [%d] %s   USB %04x:%04x");
+        e("flash.eject_hint", "Tip: eject the drive in Android's file manager first, otherwise it may be busy.");
+        e("flash.pick", "Which drive? (number, Enter to cancel): ");
+        e("flash.bad_pick", "That is not one of the listed drives.");
+        e("flash.bad_device_no", "There is no USB drive number %d.");
+        e("flash.usage_write", "Usage: droidmux-flash write <image> [--device N] [--no-verify] [--dry-run]");
+        e("flash.usage_verify", "Usage: droidmux-flash verify <image> [--device N]");
+        e("flash.usage_restore", "Usage: droidmux-flash restore <backup.bin> [--device N]");
+        e("flash.not_found", "File not found: %s");
+        e("flash.zip", ".zip is not supported. Extract the image first (.img, .iso, .img.gz and .img.xz are supported).");
+        e("flash.empty_image", "The image is empty.");
+        e("flash.too_big", "The image (%s) is larger than the drive (%s). Nothing was written.");
+        e("flash.overflow", "The image turned out to be larger than the drive.");
+        e("flash.summary", "Image:    %s (%s)\nDrive:    %s   USB %s\nBackup:   first 16 MiB to %s\nVerify:   %s");
+        e("flash.yes", "yes");
+        e("flash.no", "no");
+        e("flash.dry_done", "Dry run: all checks passed. Nothing was written.");
+        e("flash.warning", "WARNING: everything on this drive will be permanently erased and cannot be undone.\n"
+                + "The backup covers only the first 16 MiB, not the whole drive. Do not unplug the drive while it is working.\n"
+                + "This is a USB drive, not your phone's internal storage.");
+        e("flash.type_name", "To continue, type the drive name exactly (%s): ");
+        e("flash.mismatch", "Does not match. Cancelled, nothing was written.");
+        e("flash.type_erase", "Type ERASE (capital letters) to confirm: ");
+        e("flash.extra_big", "Extra check: this drive is very large (%s). Make sure it is the right one, it may be a backup disk.");
+        e("flash.extra_table", "Extra check: this drive already contains a partition table (it holds data).");
+        e("flash.extra_tiny", "Extra check: the image is very small (%s). Is it the right file?");
+        e("flash.cancelled_nothing", "Cancelled. Nothing was written.");
+        e("flash.backup_start", "Saving a backup of the first %s of the drive...");
+        e("flash.backup_saved", "Backup saved: %s");
+        e("flash.backup_failed", "Backup failed: %s\nNothing was written.");
+        e("flash.backup_short", "The backup file is incomplete.");
+        e("flash.no_space", "Not enough free space for the backup.");
+        e("flash.no_dir", "Cannot create the backup folder: %s");
+        e("flash.verb_write", "Writing");
+        e("flash.verb_verify", "Verifying");
+        e("flash.verb_backup", "Backup");
+        e("flash.verb_restore", "Restoring");
+        e("flash.verb_image", "Reading image");
+        e("flash.progress", "%s %s / %s (%d%%)  %s");
+        e("flash.progress_unknown", "%s %s  %s");
+        e("flash.write_done", "Done: %s written.");
+        e("flash.verify_ok", "Verified: the drive matches the image (SHA-256 %s...).");
+        e("flash.verify_fail", "VERIFY FAILED: the drive does not match the image. Try again or use another drive.\nBackup of the old start of the drive: %s");
+        e("flash.verify_same", "The drive matches the image (%s compared).");
+        e("flash.verify_differs", "The drive does NOT match the image.");
+        e("flash.interrupted", "The write did not finish, so the drive holds a partly written image and is not usable.\nTo restore the old first 16 MiB: droidmux-flash restore %s");
+        e("flash.write_error", "Write error: %s");
+        e("flash.finished_hint", "You can unplug the drive now.");
+        e("flash.sidecar_missing", "The info file %s next to the backup is missing, so it cannot be restored safely.");
+        e("flash.sidecar_bad", "The info file %s is damaged or does not match the backup.");
+        e("flash.size_mismatch", "This is not the same drive: the backup was made from %s, this drive is %s. Nothing was written.");
+        e("flash.restore_summary", "Restore: %s (%s) onto %s");
+        e("flash.restore_cancelled", "Restore cancelled. The drive may be partly restored; run restore again.");
+        e("flash.restore_done", "Restored the first part of the drive from the backup.");
+        e("flash.error", "droidmux-flash: %s");
+
         e("side.distros", "Linux distros");
         e("pick.distro_missing", "%s (not installed)");
         e("pick.root", "Linux root shell...");
@@ -258,6 +325,7 @@ final class I18n {
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
+                + "  droidmux-flash [list|write|verify|restore]   write disk images to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
 
         e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");
