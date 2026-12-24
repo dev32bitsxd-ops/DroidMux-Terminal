@@ -50,6 +50,8 @@ jobs:
           PW=$(clean "$S_PW"); PW="${PW#DM_KEYSTORE_PASSWORD}"; PW="${PW#=}"
           AL=$(clean "$S_ALIAS"); AL="${AL#DM_KEY_ALIAS}"; AL="${AL#=}"; [ -n "$AL" ] || AL=droidmux
           KPW=$(clean "$S_KPW"); KPW="${KPW#DM_KEY_PASSWORD}"; KPW="${KPW#=}"; [ -n "$KPW" ] || KPW="$PW"
+          # A copied line often loses the "=" padding at its end: put it back.
+          while [ $(( ${#B64} % 4 )) -ne 0 ]; do B64="$B64="; done
           echo "::add-mask::$PW"
           echo "::add-mask::$KPW"
           echo "secret check: keystore text length ${#B64}, first 6 chars [${B64:0:6}] (a correct key starts with MII), store password given: $([ -n "$PW" ] && echo yes || echo no), alias secret given: $([ -n "$S_ALIAS" ] && echo yes || echo no), key password secret given: $([ -n "$S_KPW" ] && echo yes || echo no)" | tee -a build.log
