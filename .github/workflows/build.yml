@@ -31,48 +31,35 @@ jobs:
           sudo apt-get install -y patchelf > /dev/null
           bash scripts/fetch-proot.sh 2>&1 | tee proot-fetch.log
 
-      - name: Prepare the private signing key (only when the secrets exist)
+      - name: Prepare the private signing key (only when DM_KEY_SECRET exists)
         shell: bash
         env:
-          S_B64: ${{ secrets.DM_KEYSTORE_BASE64 }}
-          S_PW: ${{ secrets.DM_KEYSTORE_PASSWORD }}
-          S_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
-          S_KPW: ${{ secrets.DM_KEY_PASSWORD }}
+          DM_SECRET: ${{ secrets.DM_KEY_SECRET }}
         run: |
-          if [ -z "$S_B64" ]; then
-            echo "No private key secrets: using the public debug key." | tee -a build.log
+          if [ -z "$DM_SECRET" ]; then
+            echo "No DM_KEY_SECRET: using the public debug key." | tee -a build.log
             echo "SIGNING_NOTE=Debug APK with a fixed (public) debug key; installs over the previous build." >> "$GITHUB_ENV"
             exit 0
           fi
-          # Tolerate typical copy/paste slips on a phone: spaces, quotes, line breaks, or the "NAME=" prefix.
-          clean() { printf '%s' "$1" | tr -d '[:space:]"\047'; }
-          B64=$(clean "$S_B64"); B64="${B64#DM_KEYSTORE_BASE64}"; B64="${B64#=}"
-          PW=$(clean "$S_PW"); PW="${PW#DM_KEYSTORE_PASSWORD}"; PW="${PW#=}"
-          AL=$(clean "$S_ALIAS"); AL="${AL#DM_KEY_ALIAS}"; AL="${AL#=}"; [ -n "$AL" ] || AL=droidmux
-          KPW=$(clean "$S_KPW"); KPW="${KPW#DM_KEY_PASSWORD}"; KPW="${KPW#=}"; [ -n "$KPW" ] || KPW="$PW"
-          # A copied line often loses the "=" padding at its end: put it back.
-          while [ $(( ${#B64} % 4 )) -ne 0 ]; do B64="$B64="; done
+          # Tolerate copy/paste slips: spaces, quotes, line breaks, or a leading "DM_KEY_SECRET=".
+          PW=$(printf '%s' "$DM_SECRET" | tr -d '[:space:]"\047')
+          PW="${PW#DM_KEY_SECRET}"; PW="${PW#=}"
           echo "::add-mask::$PW"
-          echo "::add-mask::$KPW"
-          echo "secret check: keystore text length ${#B64}, first 6 chars [${B64:0:6}] (a correct key starts with MII), store password given: $([ -n "$PW" ] && echo yes || echo no), alias secret given: $([ -n "$S_ALIAS" ] && echo yes || echo no), key password secret given: $([ -n "$S_KPW" ] && echo yes || echo no)" | tee -a build.log
-          if ! printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/droidmux.keystore" 2>> build.log; then
-            echo "ERROR: DM_KEYSTORE_BASE64 is not valid base64. Copy the whole long line, only the part after the first =." | tee -a build.log
-            exit 1
-          fi
-          if [ -z "$PW" ]; then
-            echo "ERROR: the secret DM_KEYSTORE_PASSWORD is missing or empty (check the exact name and that it has a value)." | tee -a build.log
-            exit 1
-          fi
+          echo "secret check: length ${#PW} (the correct secret has 28 characters)" | tee -a build.log
           export DMPW="$PW"
-          if ! keytool -list -keystore "$RUNNER_TEMP/droidmux.keystore" -storepass:env DMPW -alias "$AL" > /dev/null 2>> build.log; then
-            echo "ERROR: cannot open the keystore with this password or alias (text may be cut off, or the password is wrong)." | tee -a build.log
+          if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:DMPW -in signing/droidmux.keystore.enc -out "$RUNNER_TEMP/droidmux.keystore" 2>> build.log; then
+            echo "ERROR: DM_KEY_SECRET cannot open the key (wrong or cut-off text). Copy the 28 characters again." | tee -a build.log
+            exit 1
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/droidmux.keystore" -storepass:env DMPW -alias droidmux > /dev/null 2>> build.log; then
+            echo "ERROR: the key opened but is not usable." | tee -a build.log
             exit 1
           fi
           {
             echo "DM_KEYSTORE=$RUNNER_TEMP/droidmux.keystore"
             echo "DM_KEYSTORE_PASSWORD=$PW"
-            echo "DM_KEY_ALIAS=$AL"
-            echo "DM_KEY_PASSWORD=$KPW"
+            echo "DM_KEY_ALIAS=droidmux"
+            echo "DM_KEY_PASSWORD=$PW"
             echo "SIGNING_NOTE=Signed with the private DroidMux key."
           } >> "$GITHUB_ENV"
           echo "Private signing key ready." | tee -a build.log
