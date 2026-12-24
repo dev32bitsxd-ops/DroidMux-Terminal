@@ -31,8 +31,25 @@ jobs:
           sudo apt-get install -y patchelf > /dev/null
           bash scripts/fetch-proot.sh 2>&1 | tee proot-fetch.log
 
+      - name: Prepare the private signing key (only when the secrets exist)
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.DM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/droidmux.keystore"
+            echo "DM_KEYSTORE=$RUNNER_TEMP/droidmux.keystore" >> "$GITHUB_ENV"
+            echo "SIGNING_NOTE=Signed with the private DroidMux key." >> "$GITHUB_ENV"
+          else
+            echo "SIGNING_NOTE=Debug APK with a fixed (public) debug key; installs over the previous build." >> "$GITHUB_ENV"
+          fi
+
       - name: Build debug APK
         shell: bash
+        env:
+          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug 2>&1 | tee -a build.log
 
       - name: Save build log to branch ci-log
@@ -67,4 +84,4 @@ jobs:
           gh release create "build-${{ github.run_number }}" dist/*.apk \
             --target "${{ github.sha }}" \
             --title "DroidMux build ${{ github.run_number }}" \
-            --notes "Debug APK with a fixed (public) debug key; installs over the previous build."
+            --notes "$SIGNING_NOTE"

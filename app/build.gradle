@@ -21,10 +21,20 @@ android {
     signingConfigs {
         debug {
             // Fixed key so every build can be installed over the previous one.
-            storeFile file('../droidmux-debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+            // CI passes a private key through GitHub Secrets (DM_KEYSTORE and friends); without it the public
+            // debug key in the repo is used, so builds never break when the secrets are missing.
+            def secretKs = System.getenv('DM_KEYSTORE')
+            if (secretKs) {
+                storeFile file(secretKs)
+                storePassword System.getenv('DM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('DM_KEY_ALIAS')
+                keyPassword System.getenv('DM_KEY_PASSWORD')
+            } else {
+                storeFile file('../droidmux-debug.keystore')
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
         }
     }
 
