@@ -51,6 +51,7 @@ final class DmCommands {
             case "droidmux-distro":
             case "droidmux-window":
             case "droidmux-flash":
+            case "droidmux-compiler":
             case "start":
             case "run":
             case "winget":
@@ -61,7 +62,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "start", "run", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "droidmux-compiler", "start", "run", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -101,6 +102,9 @@ final class DmCommands {
                     break;
                 case "droidmux-flash":
                     Flasher.command(ctx, con, args);
+                    break;
+                case "droidmux-compiler":
+                    CompilerManager.command(ctx, con, args);
                     break;
                 case "start":
                     startWindow(ctx, con, args);
@@ -389,7 +393,7 @@ final class DmCommands {
     }
 
     /** Installs ("add") or removes ("del") packages with the distro's own package manager. */
-    private static boolean pkgRun(Context ctx, Console con, Distro d, String verb, List<String> pkgs) {
+    static boolean pkgRun(Context ctx, Console con, Distro d, String verb, List<String> pkgs) {
         List<String> g = new ArrayList<>();
         String all = join(pkgs);
         if (d.pm == Distro.Pm.APK) {

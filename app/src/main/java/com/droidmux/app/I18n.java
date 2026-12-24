@@ -65,6 +65,44 @@ final class I18n {
         e("window.auto_off", "Automatic Windows are off. Use start <program> to open one.");
         e("window.auto_added", "%s will open in a Window.");
         e("window.auto_removed", "%s will run in the current session again.");
+        e("compiler.help", "droidmux-compiler: install compilers and build source files inside Linux\n"
+                + "  droidmux-compiler list                       show compilers and versions\n"
+                + "  droidmux-compiler install <name...>          install (asks first)\n"
+                + "  droidmux-compiler remove <name...>           remove (shows what goes, asks first)\n"
+                + "  droidmux-compiler build <file> [-o name] [--run] [-- args]\n"
+                + "Names: %s. Add --distro <id> to use another distro.\n"
+                + "Supported source files: .c .cpp .cc .go .rs .java .py .js");
+        e("compiler.header", "Compilers in %s:");
+        e("compiler.row", "  %-7s %-24s %s");
+        e("compiler.state_yes", "installed");
+        e("compiler.state_no", "not installed");
+        e("compiler.list_hint", "Install one with: droidmux-compiler install <name>");
+        e("compiler.unknown", "Unknown compiler '%s'. Available: %s");
+        e("compiler.usage_install", "Usage: droidmux-compiler install <name...>   (%s)");
+        e("compiler.usage_remove", "Usage: droidmux-compiler remove <name...>   (%s)");
+        e("compiler.usage_build", "Usage: droidmux-compiler build <file> [-o name] [--run] [-- args]");
+        e("compiler.already", "%s is already installed.");
+        e("compiler.not_installed", "%s is not installed.");
+        e("compiler.plan", "In %s: install %s (packages: %s). About %d MB of downloads and disk.");
+        e("compiler.no_space", "Not enough free space: about %s needed, %s free. Nothing was changed.");
+        e("compiler.ask_install", "Install now? [Y/n]: ");
+        e("compiler.ask_remove", "Remove these packages? [y/N]: ");
+        e("compiler.cancelled", "Cancelled. Nothing was changed.");
+        e("compiler.install_failed", "Install failed. Check your internet connection and try again.");
+        e("compiler.installed", "Done. Installed: %s.");
+        e("compiler.removed", "Done. Removed: %s.");
+        e("compiler.sim_title", "Removing %s would remove these packages:");
+        e("compiler.bad_out", "The output name may only contain letters, digits, dot, underscore and dash.");
+        e("compiler.bad_ext", "Cannot build .%s files. Supported: %s");
+        e("compiler.need", "This needs %s. Install it with: droidmux-compiler install %s");
+        e("compiler.src_path", "The source file must be on the phone storage (C:\\).");
+        e("compiler.build_start", "Building %s with %s...");
+        e("compiler.build_failed", "Build failed (exit %d).");
+        e("compiler.built", "Built: ~/bin/%s in Linux (a copy of programs is in C:\\DroidMux\\bin, but files on C:\\ cannot be run).");
+        e("compiler.checked", "%s: no errors found.");
+        e("compiler.run_hint", "Run it with --run, or from Linux: ~/bin/%s");
+        e("compiler.running", "Running...");
+        e("compiler.exited", "Program exited with code %d.");
         e("flash.help", "droidmux-flash: write disk images to USB flash drives and SD card readers (OTG)\n"
                 + "  droidmux-flash list                          show attached USB drives\n"
                 + "  droidmux-flash write <image> [--device N] [--no-verify] [--dry-run]\n"
@@ -339,6 +377,7 @@ final class I18n {
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
+                + "  droidmux-compiler [list|install|remove|build]   compilers and build tools inside Linux\n"
                 + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
 
