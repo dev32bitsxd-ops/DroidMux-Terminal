@@ -52,7 +52,7 @@ jobs:
           KPW=$(clean "$S_KPW"); KPW="${KPW#DM_KEY_PASSWORD=}"; [ -n "$KPW" ] || KPW="$PW"
           echo "::add-mask::$PW"
           echo "::add-mask::$KPW"
-          echo "secret check: keystore text length ${#B64}, starts with MII: $([ "${B64:0:3}" = MII ] && echo yes || echo no), password given: $([ -n "$PW" ] && echo yes || echo no), alias: $AL" | tee -a build.log
+          echo "secret check: keystore text length ${#B64}, first 6 chars [${B64:0:6}] (a correct key starts with MII), store password given: $([ -n "$PW" ] && echo yes || echo no), alias secret given: $([ -n "$S_ALIAS" ] && echo yes || echo no), key password secret given: $([ -n "$S_KPW" ] && echo yes || echo no)" | tee -a build.log
           if ! printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/droidmux.keystore" 2>> build.log; then
             echo "ERROR: DM_KEYSTORE_BASE64 is not valid base64. Copy the whole long line, only the part after the first =." | tee -a build.log
             exit 1
