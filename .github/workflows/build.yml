@@ -34,22 +34,45 @@ jobs:
       - name: Prepare the private signing key (only when the secrets exist)
         shell: bash
         env:
-          KS_B64: ${{ secrets.DM_KEYSTORE_BASE64 }}
+          S_B64: ${{ secrets.DM_KEYSTORE_BASE64 }}
+          S_PW: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          S_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          S_KPW: ${{ secrets.DM_KEY_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ]; then
-            printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/droidmux.keystore"
-            echo "DM_KEYSTORE=$RUNNER_TEMP/droidmux.keystore" >> "$GITHUB_ENV"
-            echo "SIGNING_NOTE=Signed with the private DroidMux key." >> "$GITHUB_ENV"
-          else
+          if [ -z "$S_B64" ]; then
+            echo "No private key secrets: using the public debug key." | tee -a build.log
             echo "SIGNING_NOTE=Debug APK with a fixed (public) debug key; installs over the previous build." >> "$GITHUB_ENV"
+            exit 0
           fi
+          # Tolerate typical copy/paste slips on a phone: spaces, quotes, line breaks, or the "NAME=" prefix.
+          clean() { printf '%s' "$1" | tr -d '[:space:]"\047'; }
+          B64=$(clean "$S_B64"); B64="${B64#DM_KEYSTORE_BASE64=}"
+          PW=$(clean "$S_PW"); PW="${PW#DM_KEYSTORE_PASSWORD=}"
+          AL=$(clean "$S_ALIAS"); AL="${AL#DM_KEY_ALIAS=}"; [ -n "$AL" ] || AL=droidmux
+          KPW=$(clean "$S_KPW"); KPW="${KPW#DM_KEY_PASSWORD=}"; [ -n "$KPW" ] || KPW="$PW"
+          echo "::add-mask::$PW"
+          echo "::add-mask::$KPW"
+          echo "secret check: keystore text length ${#B64}, starts with MII: $([ "${B64:0:3}" = MII ] && echo yes || echo no), password given: $([ -n "$PW" ] && echo yes || echo no), alias: $AL" | tee -a build.log
+          if ! printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/droidmux.keystore" 2>> build.log; then
+            echo "ERROR: DM_KEYSTORE_BASE64 is not valid base64. Copy the whole long line, only the part after the first =." | tee -a build.log
+            exit 1
+          fi
+          export DMPW="$PW"
+          if ! keytool -list -keystore "$RUNNER_TEMP/droidmux.keystore" -storepass:env DMPW -alias "$AL" > /dev/null 2>> build.log; then
+            echo "ERROR: cannot open the keystore with this password or alias (text may be cut off, or the password is wrong)." | tee -a build.log
+            exit 1
+          fi
+          {
+            echo "DM_KEYSTORE=$RUNNER_TEMP/droidmux.keystore"
+            echo "DM_KEYSTORE_PASSWORD=$PW"
+            echo "DM_KEY_ALIAS=$AL"
+            echo "DM_KEY_PASSWORD=$KPW"
+            echo "SIGNING_NOTE=Signed with the private DroidMux key."
+          } >> "$GITHUB_ENV"
+          echo "Private signing key ready." | tee -a build.log
 
       - name: Build debug APK
         shell: bash
-        env:
-          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
-          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
-          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug 2>&1 | tee -a build.log
 
       - name: Save build log to branch ci-log
