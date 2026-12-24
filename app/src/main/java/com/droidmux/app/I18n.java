@@ -68,6 +68,7 @@ final class I18n {
         e("flash.help", "droidmux-flash: write disk images to USB flash drives and SD card readers (OTG)\n"
                 + "  droidmux-flash list                          show attached USB drives\n"
                 + "  droidmux-flash write <image> [--device N] [--no-verify] [--dry-run]\n"
+                + "  droidmux-flash windows <windows.iso> [--device N] [--no-verify] [--dry-run]   UEFI Windows installer drive\n"
                 + "  droidmux-flash verify <image> [--device N]   compare a drive with an image\n"
                 + "  droidmux-flash restore <backup.bin> [--device N]\n"
                 + "Images: .img .iso .img.gz .img.xz. Internal storage is never offered.\n"
@@ -130,6 +131,19 @@ final class I18n {
         e("flash.restore_summary", "Restore: %s (%s) onto %s");
         e("flash.restore_cancelled", "Restore cancelled. The drive may be partly restored; run restore again.");
         e("flash.restore_done", "Restored the first part of the drive from the backup.");
+        e("flash.usage_windows", "Usage: droidmux-flash windows <windows.iso> [--device N] [--no-verify] [--dry-run]");
+        e("flash.win_not_iso", "The file must be a Windows .iso.");
+        e("flash.win_no_distro", "Windows mode needs a Linux distro for its tools. Install one first (droidmux-setup-components).");
+        e("flash.win_path", "The ISO and the work folder must be on the phone storage (C:\\).");
+        e("flash.win_block", "This drive uses %d-byte sectors. Windows mode supports only 512-byte drives (the normal kind).");
+        e("flash.win_intro", "Windows mode (UEFI only): preparing the installer in %s. The first time it installs a few tools and needs internet.\nThe drive is not touched until the installer is ready and you confirm.");
+        e("flash.win_check_failed", "Could not read the ISO or prepare the tools. Nothing was written.");
+        e("flash.win_no_space", "Not enough free space: about %s needed, %s free. Nothing was written.");
+        e("flash.win_plan", "Installer image about %s, temporary space needed about %s (removed afterwards).");
+        e("flash.win_build_failed", "Building the installer failed or was cancelled. The drive was not touched.");
+        e("flash.win_gpt_moved", "Moved the backup partition table to the end of the drive.");
+        e("flash.win_gpt_failed", "Note: could not move the backup partition table (%s). The drive should still boot.");
+        e("flash.win_boot_hint", "To install Windows: plug the drive into the PC, open its boot menu at startup (often F12, F10 or Esc) and choose the USB drive in UEFI mode. PCs that only support old BIOS boot cannot start it.");
         e("flash.error", "droidmux-flash: %s");
 
         e("side.distros", "Linux distros");
@@ -325,7 +339,7 @@ final class I18n {
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
-                + "  droidmux-flash [list|write|verify|restore]   write disk images to USB drives (OTG)\n"
+                + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
 
         e("lang.ask_path", "Path to the language JSON file (or type 'browse' to pick a file, Enter to cancel): ");

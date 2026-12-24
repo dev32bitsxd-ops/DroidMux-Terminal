@@ -191,6 +191,9 @@ final class Flasher {
                 case "verify":
                     verify(ctx, con, rest);
                     break;
+                case "windows":
+                    windows(ctx, con, rest);
+                    break;
                 case "restore":
                     restore(ctx, con, rest);
                     break;
@@ -364,8 +367,6 @@ final class Flasher {
 
         Guard guard = new Guard(ctx);
         List<Slot> slots = new ArrayList<>();
-        File backup = null;
-        boolean started = false;
         try {
             openDevices(ctx, con, only, slots);
             Slot s = pick(con, slots);
@@ -373,21 +374,36 @@ final class Flasher {
                 con.print(I18n.t("flash.cancelled_nothing"));
                 return;
             }
-            UsbMass u = s.u;
+            flashImage(ctx, con, s.u, img, img.file.getName(), verify, dry, false);
+        } finally {
+            closeAll(slots);
+            guard.release();
+        }
+    }
+
+    /**
+     * Everything from the capacity check to the final verify, for a drive that is already chosen and open.
+     * Returns true when the image was written (and verified, unless that was switched off).
+     */
+    private static boolean flashImage(Context ctx, DmCommands.Console con, UsbMass u, Image img, String shownName,
+                                      boolean verify, boolean dry, boolean fixGpt) {
+        File backup = null;
+        boolean started = false;
+        try {
             long devSize = u.sizeBytes();
             if (img.size > devSize) {
                 con.print(I18n.t("flash.too_big", size(img.size), size(devSize)));
-                return;
+                return false;
             }
             boolean table = hasPartitionTable(u);
 
             File dir = new File(WinFs.userDir(ctx), "flash-backup");
-            con.print(I18n.t("flash.summary", img.file.getName(), img.sizeText(), u.label(),
+            con.print(I18n.t("flash.summary", shownName, img.sizeText(), u.label(),
                     String.format(Locale.US, "%04x:%04x", u.vendorId(), u.productId()),
                     I18n.t(verify ? "flash.yes" : "flash.no"), "C:\\DroidMux\\flash-backup"));
             if (dry) {
                 con.print(I18n.t("flash.dry_done"));
-                return;
+                return false;
             }
 
             List<String> extras = new ArrayList<>();
@@ -396,44 +412,247 @@ final class Flasher {
             if (img.size >= 0 && !img.approx && img.size < TINY_IMAGE) extras.add(I18n.t("flash.extra_tiny", size(img.size)));
             if (!confirm(con, u, extras)) {
                 con.print(I18n.t("flash.cancelled_nothing"));
-                return;
+                return false;
             }
-            DLog.i("flash-audit", "confirmed write image=" + img.file.getName() + " device=" + u.label()
+            DLog.i("flash-audit", "confirmed write image=" + shownName + " device=" + u.label()
                     + " vidpid=" + String.format(Locale.US, "%04x:%04x", u.vendorId(), u.productId()) + " verify=" + verify);
 
-            backup = backupFirst(ctx, con, u, dir, img.file.getName());
-            if (backup == null) return;
+            backup = backupFirst(ctx, con, u, dir, shownName);
+            if (backup == null) return false;
 
             started = true;
             String digest = writeImage(con, u, img);
             if (digest == null) {
                 interrupted(con, backup);
-                return;
+                return false;
             }
             u.syncCache();
             if (verify) {
                 String back = hashDevice(con, u, lastTotal, I18n.t("flash.verb_verify"));
                 if (back == null) {
                     interrupted(con, backup);
-                    return;
+                    return false;
                 }
                 if (!back.equals(digest)) {
                     DLog.e("flash-audit", "verify FAILED", null);
                     con.print(I18n.t("flash.verify_fail", winPath(backup)));
-                    return;
+                    return false;
                 }
                 con.print(I18n.t("flash.verify_ok", digest.substring(0, 16)));
             }
+            if (fixGpt) relocateGpt(con, u);
             DLog.i("flash-audit", "write finished bytes=" + lastTotal);
             con.print(I18n.t("flash.write_done", size(lastTotal)));
             con.print(I18n.t("flash.finished_hint"));
+            return true;
         } catch (IOException e) {
             DLog.e("flash-audit", "write error", e);
             con.print(I18n.t("flash.write_error", String.valueOf(e.getMessage())));
             if (started && backup != null) con.print(I18n.t("flash.interrupted", winPath(backup)));
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ Windows installer
+
+    private static String shared(File f) {
+        String p = f.getAbsolutePath();
+        String root = "/storage/emulated/0";
+        if (p.equals(root)) return "/sdcard";
+        if (p.startsWith(root + "/")) return "/sdcard" + p.substring(root.length());
+        return null;
+    }
+
+    private static Map<String, Long> readMeta(File f) throws IOException {
+        Map<String, Long> m = new HashMap<>();
+        for (String line : I18n.readText(f).split("\n")) {
+            int i = line.indexOf('=');
+            if (i <= 0) continue;
+            try {
+                m.put(line.substring(0, i).trim(), Long.parseLong(line.substring(i + 1).trim()));
+            } catch (NumberFormatException ignored) {
+                // a text value such as the boot file name
+            }
+        }
+        return m;
+    }
+
+    private static void copyAsset(Context ctx, String name, File dest) throws IOException {
+        try (InputStream in = ctx.getAssets().open(name); FileOutputStream out = new FileOutputStream(dest)) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        }
+    }
+
+    /**
+     * droidmux-flash windows: builds a GPT + FAT32 installer image from a Windows ISO inside the main Linux distro
+     * (win-build.sh), then writes it with the normal safeguards. UEFI only.
+     */
+    private static void windows(Context ctx, DmCommands.Console con, List<String> args) throws IOException {
+        boolean verify = !args.contains("--no-verify");
+        boolean dry = args.contains("--dry-run");
+        int only = deviceFlag(args);
+        List<String> pos = positional(args);
+        if (only < 0 || pos.size() != 1) {
+            con.print(I18n.t("flash.usage_windows"));
+            return;
+        }
+        File iso = WinFs.resolve(ctx, con.cwd(), pos.get(0));
+        if (!iso.isFile()) throw new IOException(I18n.t("flash.not_found", iso.getPath()));
+        if (!iso.getName().toLowerCase(Locale.ROOT).endsWith(".iso")) throw new IOException(I18n.t("flash.win_not_iso"));
+        Distro d = AlpineManager.mainDistro(ctx);
+        if (d == null) {
+            con.print(I18n.t("flash.win_no_distro"));
+            return;
+        }
+        File work = new File(WinFs.userDir(ctx), "flash-work");
+        String gIso = shared(iso);
+        String gWork = shared(work);
+        if (gIso == null || gWork == null) {
+            con.print(I18n.t("flash.win_path"));
+            return;
+        }
+
+        Guard guard = new Guard(ctx);
+        List<Slot> slots = new ArrayList<>();
+        try {
+            openDevices(ctx, con, only, slots);
+            Slot s = pick(con, slots);
+            if (s == null) {
+                con.print(I18n.t("flash.cancelled_nothing"));
+                return;
+            }
+            UsbMass u = s.u;
+            if (u.blockSize != 512) {
+                con.print(I18n.t("flash.win_block", u.blockSize));
+                return;
+            }
+            WinFs.deleteTree(work);
+            if (!work.mkdirs()) throw new IOException(I18n.t("flash.no_dir", work.getPath()));
+            copyAsset(ctx, "win-build.sh", new File(work, "build.sh"));
+            DLog.i("flash-audit", "windows mode iso=" + iso.getName() + " distro=" + d.id + " device=" + u.label());
+
+            con.print(I18n.t("flash.win_intro", d.label));
+            int rc = con.runLinux(d, Arrays.asList("sh", gWork + "/build.sh", "check", gIso, gWork));
+            if (rc != 0 || con.cancelled()) {
+                con.print(I18n.t("flash.win_check_failed"));
+                return;
+            }
+            Map<String, Long> meta = readMeta(new File(work, "win.meta"));
+            Long image = meta.get("image_bytes");
+            Long need = meta.get("need_bytes");
+            if (image == null || need == null) throw new IOException(I18n.t("flash.win_check_failed"));
+            long free = work.getUsableSpace();
+            if (free < need) {
+                con.print(I18n.t("flash.win_no_space", size(need), size(free)));
+                return;
+            }
+            if (image > u.sizeBytes()) {
+                con.print(I18n.t("flash.too_big", size(image), size(u.sizeBytes())));
+                return;
+            }
+            con.print(I18n.t("flash.win_plan", size(image), size(need)));
+            if (dry) {
+                con.print(I18n.t("flash.dry_done"));
+                return;
+            }
+
+            rc = con.runLinux(d, Arrays.asList("sh", gWork + "/build.sh", "build", gIso, gWork));
+            File imgFile = new File(work, "windows.img");
+            if (rc != 0 || con.cancelled() || !imgFile.isFile()) {
+                con.print(I18n.t("flash.win_build_failed"));
+                return;
+            }
+            Image img = new Image(imgFile);
+            if (flashImage(ctx, con, u, img, iso.getName(), verify, false, true)) con.print(I18n.t("flash.win_boot_hint"));
         } finally {
             closeAll(slots);
             guard.release();
+            WinFs.deleteTree(work);
+        }
+    }
+
+    // ------------------------------------------------------------------ GPT backup header
+
+    private static long le(byte[] b, int off, int n) {
+        long v = 0;
+        for (int i = n - 1; i >= 0; i--) v = (v << 8) | (b[off + i] & 0xFFL);
+        return v;
+    }
+
+    private static void putLe(byte[] b, int off, int n, long v) {
+        for (int i = 0; i < n; i++) b[off + i] = (byte) (v >>> (8 * i));
+    }
+
+    private static void headerCrc(byte[] h, int hsz) {
+        putLe(h, 16, 4, 0);
+        java.util.zip.CRC32 c = new java.util.zip.CRC32();
+        c.update(h, 0, hsz);
+        putLe(h, 16, 4, c.getValue());
+    }
+
+    /**
+     * The installer image carries its backup GPT at the end of the image, which is in the middle of a bigger drive.
+     * Moves it to the last sectors of the drive (what a partitioning tool would do). Never fatal: the primary GPT
+     * already works on its own.
+     */
+    private static void relocateGpt(DmCommands.Console con, UsbMass u) {
+        try {
+            int bs = u.blockSize;
+            byte[] h = new byte[bs];
+            u.read(1, 1, h, 0);
+            if (h[0] != 'E' || h[1] != 'F' || h[2] != 'I' || h[3] != ' ' || h[4] != 'P' || h[5] != 'A' || h[6] != 'R' || h[7] != 'T') {
+                con.print(I18n.t("flash.win_gpt_failed", "no GPT header"));
+                return;
+            }
+            long last = u.blocks - 1;
+            long alt = le(h, 32, 8);
+            if (alt == last) return;
+            long entriesLba = le(h, 72, 8);
+            int num = (int) le(h, 80, 4);
+            int esz = (int) le(h, 84, 4);
+            int hsz = (int) le(h, 12, 4);
+            long arrBytes = (long) num * esz;
+            if (num <= 0 || esz < 128 || arrBytes > UsbMass.CHUNK || hsz < 92 || hsz > bs) {
+                con.print(I18n.t("flash.win_gpt_failed", "unexpected GPT layout"));
+                return;
+            }
+            int arrBlocks = (int) ((arrBytes + bs - 1) / bs);
+            long newEntries = last - arrBlocks;
+            long newLastUsable = newEntries - 1;
+            if (alt >= newEntries) {
+                con.print(I18n.t("flash.win_gpt_failed", "drive too small"));
+                return;
+            }
+            byte[] arr = new byte[arrBlocks * bs];
+            u.read(entriesLba, arrBlocks, arr, 0);
+            for (int i = 0; i < num; i++) {
+                boolean used = false;
+                for (int k = 0; k < 16; k++) if (arr[i * esz + k] != 0) used = true;
+                if (used && le(arr, i * esz + 40, 8) > newLastUsable) {
+                    con.print(I18n.t("flash.win_gpt_failed", "partition reaches the end of the drive"));
+                    return;
+                }
+            }
+            byte[] b = h.clone();
+            putLe(b, 24, 8, last);
+            putLe(b, 32, 8, 1);
+            putLe(b, 48, 8, newLastUsable);
+            putLe(b, 72, 8, newEntries);
+            headerCrc(b, hsz);
+            putLe(h, 32, 8, last);
+            putLe(h, 48, 8, newLastUsable);
+            headerCrc(h, hsz);
+            u.write(newEntries, arrBlocks, arr, 0);
+            u.write(last, 1, b, 0);
+            u.write(1, 1, h, 0);
+            u.syncCache();
+            DLog.i("flash-audit", "backup GPT moved to LBA " + last);
+            con.print(I18n.t("flash.win_gpt_moved"));
+        } catch (IOException e) {
+            DLog.e("flash-audit", "gpt relocation failed", e);
+            con.print(I18n.t("flash.win_gpt_failed", String.valueOf(e.getMessage())));
         }
     }
 
