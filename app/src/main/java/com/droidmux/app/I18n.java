@@ -65,6 +65,37 @@ final class I18n {
         e("window.auto_off", "Automatic Windows are off. Use start <program> to open one.");
         e("window.auto_added", "%s will open in a Window.");
         e("window.auto_removed", "%s will run in the current session again.");
+        e("apk.help", "droidmux-apk: build simple Android apps on the phone (Java, no Gradle)\n"
+                + "  droidmux-apk setup                 install the build tools (JDK, aapt, dx, zipalign, apksigner)\n"
+                + "  droidmux-apk new <name> [--package com.example.name]   create a sample project\n"
+                + "  droidmux-apk build [folder|name]   build and sign the app\n"
+                + "  droidmux-apk clean <folder|name>   delete the project's build folder\n"
+                + "  droidmux-apk list                  projects and built apps\n"
+                + "Projects live in C:\\DroidMux\\apps, built apps in C:\\DroidMux\\apk. Add --distro <id> to pick a distro.");
+        e("apk.no_distro", "The build tools need an apt-based Linux distro (Debian is recommended). Install one first (droidmux-setup-components).");
+        e("apk.already", "The build tools are already installed in %s. Running setup again will repair or update them.");
+        e("apk.setup_plan", "In %s: install the Android build tools (JDK, aapt, dx, zipalign, apksigner, android.jar). About %d MB.");
+        e("apk.no_space", "Not enough free space: about %s needed, %s free. Nothing was changed.");
+        e("apk.ask_setup", "Install now? [Y/n]: ");
+        e("apk.setup_failed", "Setup did not finish. The list above shows which tool is missing; send it along with the diagnostic log.");
+        e("apk.setup_done", "Ready. Next: droidmux-apk new hello   then   droidmux-apk build hello");
+        e("apk.usage_new", "Usage: droidmux-apk new <name> [--package com.example.name]");
+        e("apk.bad_name", "The name must start with a letter and may contain letters, digits, underscore and dash.");
+        e("apk.bad_pkg", "The package name must look like com.example.myapp (lowercase, no Java keywords).");
+        e("apk.exists", "%s already exists. Nothing was changed.");
+        e("apk.created", "Created %s (package %s). Edit the Java file under src, then build it with: droidmux-apk build %s");
+        e("apk.usage_build", "Usage: droidmux-apk build [folder|name]");
+        e("apk.not_project", "No AndroidManifest.xml found there. Create a project with: droidmux-apk new <name>");
+        e("apk.need_tools", "The build tools are not installed in any distro. Run: droidmux-apk setup");
+        e("apk.building", "Building %s with the tools in %s...");
+        e("apk.build_failed", "Build failed (exit %d). The messages above say why.");
+        e("apk.built", "Built: %s (%s)");
+        e("apk.install_hint", "To install it, open the file in your file manager. Android may ask once to allow installing apps from that file manager.");
+        e("apk.usage_clean", "Usage: droidmux-apk clean <folder|name>");
+        e("apk.cleaned", "Removed the build folder of %s.");
+        e("apk.list_projects", "Projects in C:\\DroidMux\\apps:");
+        e("apk.list_apks", "Built apps in C:\\DroidMux\\apk:");
+        e("apk.list_none", "  (none yet)");
         e("compiler.help", "droidmux-compiler: install compilers and build source files inside Linux\n"
                 + "  droidmux-compiler list                       show compilers and versions\n"
                 + "  droidmux-compiler install <name...>          install (asks first)\n"
@@ -377,6 +408,7 @@ final class I18n {
                 + "  droidmux-undo [list|N]      revert a change recorded by the API Shell\n"
                 + "  droidmux-keepalive [on|off|status|allow]   keep servers alive in the background\n"
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
+                + "  droidmux-apk [setup|new|build|clean|list]   build simple Android apps on the phone\n"
                 + "  droidmux-compiler [list|install|remove|build]   compilers and build tools inside Linux\n"
                 + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
