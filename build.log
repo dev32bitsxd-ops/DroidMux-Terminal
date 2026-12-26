@@ -1,0 +1,175 @@
+run 23 commit bfc89768988262c87f2a30ec32c33c67e8b7c100 job-status success
+----- proot fetch
+fetching proot: pool/main/p/proot/proot_5.1.107.105_aarch64.deb
+fetching libtalloc: pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb
+fetching libandroid-shmem: pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
+--- bundled files
+total 396
+-rwxr-xr-x 1 runner runner  14432 Dec 26 07:15 libandroid-shmem.so
+-rwxr-xr-x 1 runner runner  18136 Dec 26 07:15 libproot-loader.so
+-rwxr-xr-x 1 runner runner 329697 Dec 26 07:15 libproot.so
+-rwxr-xr-x 1 runner runner  34096 Dec 26 07:15 libtalloc.so
+--- libproot.so NEEDED / RPATH
+libtalloc.so
+libandroid-shmem.so
+libc.so
+$ORIGIN
+--- dependency check (every NEEDED must be bundled or an Android system library)
+libproot.so:
+  libtalloc.so (bundled)
+  libandroid-shmem.so (bundled)
+  libc.so (system)
+libtalloc.so:
+  libc.so (system)
+libandroid-shmem.so:
+  liblog.so (system)
+  libc.so (system)
+--- loader file type
+app/src/main/jniLibs/arm64-v8a/libproot-loader.so: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
+----- gradle
+secret check: length 28 (the correct secret has 28 characters)
+Private signing key ready.
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.7/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :terminal-emulator
+Checking the license for package NDK (Side by side) 26.1.10909125 in /usr/local/lib/android/sdk/licenses
+License for package NDK (Side by side) 26.1.10909125 accepted.
+Preparing "Install NDK (Side by side) 26.1.10909125 v.26.1.10909125".
+"Install NDK (Side by side) 26.1.10909125 v.26.1.10909125" ready.
+Installing NDK (Side by side) 26.1.10909125 in /usr/local/lib/android/sdk/ndk/26.1.10909125
+"Install NDK (Side by side) 26.1.10909125 v.26.1.10909125" complete.
+"Install NDK (Side by side) 26.1.10909125 v.26.1.10909125" finished.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugBuildConfig
+> Task :terminal-emulator:preBuild UP-TO-DATE
+> Task :terminal-emulator:preDebugBuild UP-TO-DATE
+> Task :terminal-view:preBuild UP-TO-DATE
+> Task :terminal-view:preDebugBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:generateDebugResValues
+> Task :terminal-emulator:generateDebugResValues
+> Task :terminal-emulator:writeDebugAarMetadata
+> Task :terminal-view:writeDebugAarMetadata
+> Task :terminal-emulator:generateDebugResources
+> Task :app:checkDebugAarMetadata
+> Task :terminal-emulator:packageDebugResources
+> Task :terminal-view:generateDebugResValues
+> Task :terminal-view:generateDebugResources
+> Task :terminal-view:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :terminal-emulator:extractDeepLinksDebug
+> Task :terminal-view:extractDeepLinksDebug
+> Task :terminal-emulator:compileDebugLibraryResources
+> Task :app:parseDebugLocalResources
+> Task :terminal-view:processDebugManifest
+> Task :terminal-emulator:parseDebugLocalResources
+> Task :terminal-emulator:processDebugManifest
+> Task :terminal-view:compileDebugLibraryResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :terminal-emulator:javaPreCompileDebug
+> Task :terminal-view:javaPreCompileDebug
+> Task :terminal-view:parseDebugLocalResources
+> Task :terminal-emulator:generateDebugRFile
+> Task :app:mergeDebugShaders
+> Task :terminal-view:generateDebugRFile
+
+> Task :terminal-emulator:compileDebugJavaWithJavac
+Note: /home/runner/work/DroidMux-Terminal/DroidMux-Terminal/terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :terminal-emulator:mergeDebugShaders
+> Task :terminal-emulator:compileDebugShaders NO-SOURCE
+> Task :terminal-emulator:generateDebugAssets UP-TO-DATE
+> Task :terminal-emulator:packageDebugAssets
+> Task :terminal-emulator:bundleLibCompileToJarDebug
+> Task :terminal-view:mergeDebugShaders
+> Task :app:processDebugResources
+
+> Task :terminal-view:compileDebugJavaWithJavac
+Note: /home/runner/work/DroidMux-Terminal/DroidMux-Terminal/terminal-view/src/main/java/com/termux/view/TerminalView.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :terminal-view:bundleLibCompileToJarDebug
+> Task :terminal-view:compileDebugShaders NO-SOURCE
+
+> Task :app:compileDebugJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :terminal-view:generateDebugAssets UP-TO-DATE
+> Task :terminal-view:packageDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:processDebugJavaRes NO-SOURCE
+> Task :terminal-emulator:processDebugJavaRes NO-SOURCE
+> Task :terminal-view:processDebugJavaRes NO-SOURCE
+> Task :app:compressDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugStartupProfile
+> Task :terminal-view:bundleLibRuntimeToDirDebug
+> Task :terminal-emulator:bundleLibRuntimeToDirDebug
+> Task :app:mergeDebugJavaResource
+> Task :app:mergeExtDexDebug
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugJniLibFolders
+> Task :app:mergeLibDexDebug
+> Task :app:mergeProjectDexDebug
+> Task :terminal-emulator:configureNdkBuildDebug[arm64-v8a]
+> Task :terminal-emulator:buildNdkBuildDebug[arm64-v8a]
+> Task :terminal-emulator:configureNdkBuildDebug[armeabi-v7a]
+> Task :terminal-emulator:buildNdkBuildDebug[armeabi-v7a]
+> Task :terminal-emulator:mergeDebugJniLibFolders
+> Task :terminal-view:mergeDebugJniLibFolders
+> Task :terminal-view:mergeDebugNativeLibs NO-SOURCE
+> Task :terminal-emulator:mergeDebugNativeLibs
+> Task :app:validateSigningDebug
+> Task :terminal-view:copyDebugJniLibsProjectOnly
+> Task :terminal-emulator:copyDebugJniLibsProjectOnly
+> Task :app:writeDebugAppMetadata
+> Task :app:mergeDebugNativeLibs
+> Task :app:writeDebugSigningConfigVersions
+> Task :terminal-emulator:extractDebugAnnotations
+> Task :terminal-emulator:stripDebugDebugSymbols
+> Task :terminal-emulator:extractDeepLinksForAarDebug
+> Task :app:stripDebugDebugSymbols
+> Task :terminal-emulator:copyDebugJniLibsProjectAndLocalJars
+> Task :terminal-emulator:mergeDebugGeneratedProguardFiles
+> Task :terminal-emulator:mergeDebugConsumerProguardFiles
+> Task :terminal-emulator:prepareDebugArtProfile
+> Task :terminal-emulator:prepareLintJarForPublish
+> Task :terminal-view:stripDebugDebugSymbols NO-SOURCE
+> Task :terminal-emulator:mergeDebugJavaResource
+> Task :terminal-view:copyDebugJniLibsProjectAndLocalJars
+> Task :terminal-emulator:syncDebugLibJars
+> Task :terminal-emulator:bundleDebugAar
+> Task :terminal-emulator:assembleDebug
+> Task :terminal-view:extractDebugAnnotations
+> Task :terminal-view:extractDeepLinksForAarDebug
+> Task :terminal-view:mergeDebugGeneratedProguardFiles
+> Task :terminal-view:mergeDebugConsumerProguardFiles
+> Task :terminal-view:prepareDebugArtProfile
+> Task :terminal-view:prepareLintJarForPublish
+> Task :terminal-view:mergeDebugJavaResource
+> Task :terminal-view:syncDebugLibJars
+> Task :terminal-view:bundleDebugAar
+> Task :terminal-view:assembleDebug
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_4-1798269338284.json
+
+BUILD SUCCESSFUL in 36s
+95 actionable tasks: 95 executed
