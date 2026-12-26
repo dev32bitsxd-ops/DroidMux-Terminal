@@ -118,6 +118,48 @@ final class PluginManager {
         return new File(pluginsDir(c, d), name);
     }
 
+    /** Private store shared by every instance: files/Plugins. */
+    static File sharedStore(Context c) {
+        return new File(Inst.files(c), "Plugins");
+    }
+
+    /** Private store of one instance: files/Apps/N/Plugins. */
+    static File instanceStore(Context c) {
+        return new File(c.getFilesDir(), "Plugins");
+    }
+
+    private static File storeDir(Context c, boolean local) {
+        return local ? instanceStore(c) : sharedStore(c);
+    }
+
+    /** Android/data/com.droidmux.id/files/<sub>, or null when external storage is not available. */
+    static File externalSub(Context c, String sub) {
+        try {
+            File e = Inst.app(c).getExternalFilesDir(null);
+            if (e == null) return null;
+            File f = new File(e, sub);
+            f.mkdirs();
+            return f.isDirectory() ? f : null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** The store a plugin is found in: the instance first, then the shared one; null when it is in neither. */
+    private static File findInStore(Context c, String name) {
+        File a = new File(instanceStore(c), name);
+        if (isRegular(new File(a, "plugin.json"))) return a;
+        File b = new File(sharedStore(c), name);
+        if (isRegular(new File(b, "plugin.json"))) return b;
+        return null;
+    }
+
+    private static String storeLayer(Context c, String name) {
+        File f = findInStore(c, name);
+        if (f == null) return "-";
+        return f.getParentFile().equals(instanceStore(c)) ? "instance" : "shared";
+    }
+
     private static File stateFile(Context c, Distro d, String name) {
         return new File(c.getFilesDir(), "plugin-state/" + d.id + "/" + name + ".json");
     }
@@ -925,6 +967,10 @@ final class PluginManager {
             sample(ctx, con);
             return;
         }
+        if (sub.equals("store")) {
+            storeCmd(ctx, con, args);
+            return;
+        }
         Distro d = chosen != null ? chosen : AlpineManager.mainDistro(ctx);
         if (d == null || !AlpineManager.installed(ctx, d) || !AlpineManager.prootAvailable(ctx)) {
             con.print(I18n.t("alp.not_installed_cmd"));
@@ -941,6 +987,12 @@ final class PluginManager {
                     break;
                 case "install":
                     install(ctx, con, d, args);
+                    break;
+                case "deploy":
+                    deploy(ctx, con, d, args);
+                    break;
+                case "inbox":
+                    inbox(ctx, con, d, args);
                     break;
                 case "run":
                     run(ctx, con, d, args);
@@ -1023,7 +1075,9 @@ final class PluginManager {
             }
             if (r == null) state = I18n.t("plugin.state_unapproved");
             else if (!r.enabled) state = "off";
-            con.print(I18n.t("plugin.row", n, ver, r == null ? "-" : r.level + " " + levelName(r.level), state));
+            String layer = storeLayer(ctx, n);
+            con.print(I18n.t("plugin.row", n, ver, r == null ? "-" : r.level + " " + levelName(r.level),
+                    state + ("-".equals(layer) ? "" : "  [" + layer + "]")));
         }
     }
 
@@ -1051,6 +1105,11 @@ final class PluginManager {
     }
 
     private static void install(Context ctx, DmCommands.Console con, Distro d, List<String> args) throws IOException {
+        if (args.isEmpty()) {
+            con.print(I18n.t("plugin.usage_install"));
+            return;
+        }
+        final boolean local = args.remove("--instance");
         if (args.isEmpty()) {
             con.print(I18n.t("plugin.usage_install"));
             return;
@@ -1091,7 +1150,7 @@ final class PluginManager {
                 }
                 stage = finishStage(stage, ex);
             }
-            installFrom(ctx, con, d, stage, web ? "url" : "folder");
+            installFrom(ctx, con, d, stage, web ? "url" : "folder", local);
         } catch (IOException e) {
             con.print(I18n.t("err.generic", String.valueOf(e.getMessage())));
         } finally {
@@ -1142,9 +1201,11 @@ final class PluginManager {
         if (!h.getURL().getProtocol().equalsIgnoreCase("https")) throw new IOException(I18n.t("plugin.https_only"));
     }
 
-    private static void installFrom(Context ctx, DmCommands.Console con, Distro d, File root, String source) throws IOException {
+    private static void installFrom(Context ctx, DmCommands.Console con, Distro d, File root, String source, boolean local) throws IOException {
         Manifest m = parse(root);
         Tree t = scan(root);
+        // the outside folder can be changed by other apps, so it never carries a plugin above Layanan
+        if (source.equals("external") && m.level > LAYANAN) throw new IOException(I18n.t("plugin.ext_level3", m.name));
         File target = pluginDir(ctx, d, m.name);
         Rec old = load(ctx, d, m.name);
         boolean fromWeb = source.equals("url");
@@ -1188,7 +1249,150 @@ final class PluginManager {
         audit(d.id + " install " + m.name + " " + m.version + " level " + level + " source " + source + " hash " + check.hash.substring(0, 12)
                 + (auto ? " autostart" : ""));
         con.print(I18n.t("plugin.installed", m.name, level + " " + levelName(level), GUEST_DIR + m.name));
+        if (!source.startsWith("store")) {
+            // the private store keeps a verified copy: other apps cannot change it, and it can be put into other distros or instances
+            try {
+                File sd = new File(storeDir(ctx, local), m.name);
+                if (sd.exists()) Trash.moveToTrash(ctx, sd);
+                sd.mkdirs();
+                WinFs.copyTree(target, sd);
+                con.print(I18n.t("plugin.stored", m.name, local ? "instance" : "shared", m.name));
+            } catch (IOException e) {
+                con.print(I18n.t("plugin.store_failed", String.valueOf(e.getMessage())));
+            }
+        }
         if (!m.commands.isEmpty()) con.print(I18n.t("plugin.try_run", m.name));
+    }
+
+    // ------------------------------------------------------------------ store, deploy, inbox
+
+    private static void storeCmd(Context ctx, DmCommands.Console con, List<String> args) {
+        String v = args.isEmpty() ? "list" : args.remove(0).toLowerCase(Locale.ROOT);
+        if (v.equals("list")) {
+            con.print(I18n.t("plugin.store_header"));
+            int n = 0;
+            for (boolean local : new boolean[]{false, true}) {
+                File[] fs = storeDir(ctx, local).listFiles();
+                if (fs == null) continue;
+                Arrays.sort(fs);
+                for (File f : fs) {
+                    if (!f.isDirectory() || !validName(f.getName())) continue;
+                    String ver = "?";
+                    String lvl = "?";
+                    try {
+                        Manifest m = parse(f);
+                        ver = m.version.isEmpty() ? "-" : m.version;
+                        lvl = m.level + " " + levelName(m.level);
+                    } catch (IOException ignored) {
+                        // shown with question marks
+                    }
+                    con.print(I18n.t("plugin.store_row", f.getName(), ver, local ? "instance" : "shared", lvl));
+                    n++;
+                }
+            }
+            if (n == 0) con.print(I18n.t("plugin.store_none"));
+            return;
+        }
+        if (v.equals("remove")) {
+            boolean local = args.remove("--instance");
+            if (args.isEmpty() || !validName(args.get(0))) {
+                con.print(I18n.t("plugin.store_usage"));
+                return;
+            }
+            String n = args.get(0);
+            File f = new File(storeDir(ctx, local), n);
+            if (!f.isDirectory()) {
+                con.print(I18n.t("plugin.store_missing", n, local ? "instance" : "shared"));
+                return;
+            }
+            con.print(I18n.t("plugin.store_remove_info", n, local ? "instance" : "shared"));
+            if (!yes(con.ask(I18n.t("plugin.remove_ask", n)))) {
+                con.print(I18n.t("common.cancelled"));
+                return;
+            }
+            try {
+                Trash.moveToTrash(ctx, f);
+            } catch (IOException e) {
+                con.print(I18n.t("err.generic", String.valueOf(e.getMessage())));
+                return;
+            }
+            audit("store remove " + n + " " + (local ? "instance" : "shared"));
+            con.print(I18n.t("plugin.store_removed", n));
+            return;
+        }
+        con.print(I18n.t("plugin.store_usage"));
+    }
+
+    /** Puts a plugin from the private store into this distro (asks like a normal install). */
+    private static void deploy(Context ctx, DmCommands.Console con, Distro d, List<String> args) throws IOException {
+        if (args.isEmpty() || !validName(args.get(0))) {
+            con.print(I18n.t("plugin.deploy_usage"));
+            return;
+        }
+        String n = args.get(0);
+        File src = findInStore(ctx, n);
+        if (src == null) {
+            con.print(I18n.t("plugin.deploy_missing", n));
+            return;
+        }
+        installFrom(ctx, con, d, src, "store-" + storeLayer(ctx, n), false);
+    }
+
+    /** Plugins that were put into Android/data/com.droidmux.id/files/plugins (folders or .tar.gz files). */
+    private static void inbox(Context ctx, DmCommands.Console con, Distro d, List<String> args) throws IOException {
+        final boolean local = args.remove("--instance");
+        File dir = externalSub(ctx, "plugins");
+        if (dir == null) {
+            con.print(I18n.t("plugin.ext_unavailable"));
+            return;
+        }
+        if (args.isEmpty()) {
+            con.print(I18n.t("plugin.inbox_header", dir.getAbsolutePath()));
+            File[] fs = dir.listFiles();
+            int n = 0;
+            if (fs != null) {
+                Arrays.sort(fs);
+                for (File f : fs) {
+                    String kind;
+                    if (isRealDir(f) && isRegular(new File(f, "plugin.json"))) kind = "folder";
+                    else if (isRegular(f) && (f.getName().endsWith(".tar.gz") || f.getName().endsWith(".tgz"))) kind = "archive";
+                    else continue;
+                    con.print(I18n.t("plugin.inbox_row", f.getName(), kind));
+                    n++;
+                }
+            }
+            if (n == 0) con.print(I18n.t("plugin.inbox_none"));
+            else con.print(I18n.t("plugin.inbox_hint"));
+            return;
+        }
+        String name = args.get(0);
+        if (name.contains("/") || name.contains("\\") || name.equals("..") || name.startsWith(".")) {
+            con.print(I18n.t("plugin.src_missing", name));
+            return;
+        }
+        File f = new File(dir, name);
+        File stage = new File(ctx.getCacheDir(), "plugin-stage/" + Long.toHexString(RND.nextLong()));
+        stage.mkdirs();
+        try {
+            File ex = new File(stage, "x");
+            ex.mkdirs();
+            if (isRealDir(f)) {
+                copyChecked(f, ex, new int[]{0}, new long[]{0});
+            } else if (isRegular(f) && (name.endsWith(".tar.gz") || name.endsWith(".tgz"))) {
+                try (InputStream in = new FileInputStream(f)) {
+                    Tar.extractGz(in, ex);
+                }
+            } else {
+                con.print(I18n.t("plugin.src_missing", name));
+                return;
+            }
+            File root = finishStage(stage, ex);
+            installFrom(ctx, con, d, root, "external", local);
+        } catch (IOException e) {
+            con.print(I18n.t("err.generic", String.valueOf(e.getMessage())));
+        } finally {
+            WinFs.deleteTree(new File(ctx.getCacheDir(), "plugin-stage"));
+        }
     }
 
     // ------------------------------------------------------------------ run

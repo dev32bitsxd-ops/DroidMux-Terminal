@@ -11,6 +11,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -33,6 +34,8 @@ final class I18n {
     private static Map<String, String> cur = Collections.emptyMap();
     private static String code = "en";
     private static File dir;
+    /** Optional second place for language files: Android/data/com.droidmux.id/files/lang (read only). */
+    private static File extDir;
     private static SharedPreferences sp;
 
     private static void e(String k, String v) {
@@ -455,6 +458,9 @@ final class I18n {
         e("plugin.help", "droidmux-plugin: plugins that run inside Linux, with 3 access levels\n"
                 + "  droidmux-plugin sample                      write a sample plugin to C:\\DroidMux\\plugins-inbox\\hello\n"
                 + "  droidmux-plugin install <folder|file.tar.gz|https://...>   install (shows what it asks for, then asks you)\n"
+                + "  droidmux-plugin install ... --instance      keep the store copy only for this instance (default: shared by all)\n"
+                + "  droidmux-plugin inbox [name]                list / install plugins put in Android/data/com.droidmux.id/files/plugins (level 1-2)\n"
+                + "  droidmux-plugin store [list|remove <name>]  private copies; deploy <name> puts one into this distro\n"
                 + "  droidmux-plugin list | info <name>          installed plugins\n"
                 + "  droidmux-plugin run <name> [command] [args] [--timeout S]\n"
                 + "  droidmux-plugin level <name> [1|2|3]        show or change the access level\n"
@@ -469,6 +475,43 @@ final class I18n {
                 + "Levels: 1 Standar (own folders + C:\\DroidMux), 2 Layanan (+ notifications, keep-alive, Windows, autostart),\n"
                 + "3 Aplikasi (+ open apps, clipboard, read settings; each asks you). Plugins never get Shizuku or ADB.\n"
                 + "Add --distro <id> to use another distro.");
+        e("tab.add_title", "Instances");
+        e("tab.add_new", "New instance...");
+        e("tab.add_deleted", "Deleted instances...");
+        e("tab.name_title", "Name of the new instance (empty = automatic)");
+        e("tab.rename_title", "Rename instance %s");
+        e("tab.menu_info", "Info");
+        e("tab.menu_rename", "Rename");
+        e("tab.menu_clone", "Clone...");
+        e("tab.menu_stop", "Stop");
+        e("tab.menu_kill", "Kill");
+        e("tab.menu_delete", "Delete...");
+        e("tab.clone_hint", "To copy this instance, run in a terminal:\n  droidmux-instance clone %s");
+        e("tab.stop_ask", "Stop all processes and sessions of instance %s (%s)? Its data stays.");
+        e("tab.kill_ask", "Kill all processes of instance %s (%s) at once? Unsaved work in it is lost. Its data stays.");
+        e("tab.close_ask", "Close the tab of instance %s (%s)? Its processes and sessions are stopped. Its data stays, and + opens it again.");
+        e("tab.delete_title", "Delete instance %s (%s)");
+        e("tab.delete_msg", "It is moved to a recoverable folder (+ > Deleted instances brings it back). Type its name to confirm: %s");
+        e("tab.deleted_empty", "No deleted instances.");
+        e("tab.restored", "Instance %s restored as number %s.");
+        e("tab.info", "Folder: %s\nSize: %s\nDistros: %s\nState: %s");
+        e("plugin.store_header", "Plugin store (private copies: shared by all instances, or only for this instance):");
+        e("plugin.store_row", "  %s  %s  [%s]  level %s");
+        e("plugin.store_none", "The store is empty. Installing a plugin puts a copy here.");
+        e("plugin.store_usage", "Usage: droidmux-plugin store [list | remove <name> [--instance]]");
+        e("plugin.store_missing", "No plugin called %s in the %s store.");
+        e("plugin.store_remove_info", "The copy of %s in the %s store goes to the Trash. Plugins already installed in a distro stay.");
+        e("plugin.store_removed", "%s removed from the store.");
+        e("plugin.stored", "A verified copy of %s is kept in the %s store (put it in another distro with: droidmux-plugin deploy %s).");
+        e("plugin.store_failed", "Could not keep a copy in the store: %s");
+        e("plugin.deploy_usage", "Usage: droidmux-plugin deploy <name>   (installs it from the store into this distro)");
+        e("plugin.deploy_missing", "No plugin called %s in the store. See: droidmux-plugin store");
+        e("plugin.ext_unavailable", "External app storage is not available.");
+        e("plugin.ext_level3", "%s asks for level 3 (Aplikasi). Plugins from the outside folder can only have level 1 or 2, because other apps can change that folder. Install it with: droidmux-plugin install <folder>");
+        e("plugin.inbox_header", "Plugins waiting in %s");
+        e("plugin.inbox_row", "  %s  (%s)");
+        e("plugin.inbox_none", "Nothing there. Put a plugin folder or a .tar.gz file in that folder (level 1 and 2 only).");
+        e("plugin.inbox_hint", "Install one with: droidmux-plugin inbox <name> [--instance]");
         e("plugin.no_manifest", "No plugin.json found.");
         e("plugin.bad_manifest", "plugin.json is not valid: %s");
         e("plugin.has_link", "The plugin contains a link or special file (%s). Plugins must be plain files.");
@@ -813,8 +856,9 @@ final class I18n {
     }
 
     static synchronized void init(Context c) {
-        dir = new File(c.getFilesDir(), "lang");
+        dir = new File(Inst.files(c), "lang");
         dir.mkdirs();
+        extDir = PluginManager.externalSub(c, "lang");
         sp = c.getSharedPreferences("droidmux", Context.MODE_PRIVATE);
         load(sp.getString("lang", "en"));
     }
@@ -824,6 +868,7 @@ final class I18n {
         cur = Collections.emptyMap();
         if ("en".equals(wanted)) return;
         File f = new File(dir, wanted + ".json");
+        if (!f.isFile() && extDir != null) f = new File(extDir, wanted + ".json");
         if (!f.isFile()) return;
         try {
             Lang l = new Lang();
@@ -857,15 +902,20 @@ final class I18n {
         en.code = "en";
         en.name = "English (default)";
         out.add(en);
-        File[] files = dir == null ? null : dir.listFiles();
-        if (files != null) {
+        List<File> files = new ArrayList<>();
+        File[] own = dir == null ? null : dir.listFiles();
+        if (own != null) files.addAll(Arrays.asList(own));
+        File[] outer = extDir == null ? null : extDir.listFiles();
+        if (outer != null) files.addAll(Arrays.asList(outer));
+        if (!files.isEmpty()) {
             List<Lang> extra = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
             for (File f : files) {
                 if (!f.getName().endsWith(".json")) continue;
                 try {
                     Lang l = new Lang();
                     parse(readFile(f), l);
-                    extra.add(l);
+                    if (seen.add(l.code)) extra.add(l);
                 } catch (IOException ignored) {
                     // skip broken file
                 }

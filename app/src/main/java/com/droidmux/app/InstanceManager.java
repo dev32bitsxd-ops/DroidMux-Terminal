@@ -26,14 +26,14 @@ final class InstanceManager {
         return t.equals("y") || t.equals("yes");
     }
 
-    private static String stateOf(Context ctx, int id, Map<Integer, List<Integer>> procs) {
+    static String stateOf(Context ctx, int id, Map<Integer, List<Integer>> procs) {
         List<Integer> p = procs.get(id);
         if (p != null && !p.isEmpty()) return I18n.t("inst.state_running", p.size());
         String last = Inst.lastExit(id);
         return I18n.t("inst.state_stopped") + (last.isEmpty() ? "" : " (" + last + ")");
     }
 
-    private static List<String> distrosOf(Context ctx, int id) {
+    static List<String> distrosOf(Context ctx, int id) {
         Context ic = Inst.of(ctx, id);
         List<String> out = new ArrayList<>();
         for (Distro d : Distro.values()) if (AlpineManager.installed(ic, d)) out.add(d.id);
@@ -234,7 +234,7 @@ final class InstanceManager {
         if (restart) start(ctx, con, Arrays.asList(Integer.toString(i.id)));
     }
 
-    private static int stopInstance(Context ctx, int id, boolean hard) {
+    static int stopInstance(Context ctx, int id, boolean hard) {
         Context ic = Inst.of(ctx, id);
         BootManager.stopAll(ic, null);
         BootManager.forgetBoot(ic);

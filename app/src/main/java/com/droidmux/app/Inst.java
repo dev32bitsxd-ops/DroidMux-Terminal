@@ -575,6 +575,11 @@ final class Inst {
         LAST.put(idOf(c), new long[]{status, System.currentTimeMillis()});
     }
 
+    static synchronized boolean lastCrashed(int id) {
+        long[] l = LAST.get(id);
+        return l != null && l[0] > 128 && l[0] < 160;
+    }
+
     /** "exit 0, 3 min ago", "crashed (signal 11), 1 min ago" or "" when nothing ended since the app started. */
     static synchronized String lastExit(int id) {
         long[] l = LAST.get(id);

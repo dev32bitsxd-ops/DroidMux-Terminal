@@ -62,6 +62,32 @@ public final class MainActivity extends Activity {
     private static final ArrayList<TerminalSession> SESSIONS = new ArrayList<>();
     /** Which instance each session belongs to (a missing entry means instance 0). */
     private static final Map<TerminalSession, Integer> SESSION_INST = new HashMap<>();
+    /** The session each instance showed last, so a tab comes back as it was left. */
+    private static final Map<Integer, TerminalSession> LAST_OF = new HashMap<>();
+    private InstanceTabs tabs;
+
+    boolean hasSessions(int inst) {
+        for (TerminalSession t : SESSIONS) if (instOf(t) == inst) return true;
+        return false;
+    }
+
+    /** Shows an instance: its last session, or a new default session when it has none. */
+    void selectInstance(int n) {
+        TerminalSession pick = LAST_OF.get(n);
+        if (pick == null || !SESSIONS.contains(pick)) {
+            pick = null;
+            for (TerminalSession t : SESSIONS) if (instOf(t) == n) pick = t;
+        }
+        InstanceTabs.opened(n);
+        if (pick != null) {
+            switchTo(pick);
+        } else {
+            Inst.setActive(this, n);
+            newSessionFromDefault();
+            tabs.refresh();
+            refreshSessionList();
+        }
+    }
 
     /** The context of the instance new sessions are opened in. */
     private Context ictx() {
@@ -135,6 +161,12 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (tabs != null) tabs.stop();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         if (AppBridge.activity == this) AppBridge.activity = null;
         super.onDestroy();
@@ -144,6 +176,8 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         AppBridge.activity = this;
+        tabs.refresh();
+        tabs.start();
         terminal.requestFocus();
         terminal.onScreenUpdated();
         if (!hasAllFiles() && !prefs.permAsked()) {
@@ -187,6 +221,9 @@ public final class MainActivity extends Activity {
         terminal.setTextSize(fontPx());
         terminal.setFocusable(true);
         terminal.setFocusableInTouchMode(true);
+        tabs = new InstanceTabs(this);
+        content.addView(tabs.view(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         content.addView(terminal, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         keyBox = buildKeyRows();
         content.addView(keyBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -447,8 +484,10 @@ public final class MainActivity extends Activity {
     private void refreshSessionList() {
         sessionList.removeAllViews();
         boolean headed = false;
+        final int shown = Inst.active(this);
         for (int pass = 0; pass < 2; pass++) for (final TerminalSession s : SESSIONS) {
             if (isWindow(s) != (pass == 1)) continue;
+            if (instOf(s) != shown) continue;
             if (pass == 1 && !headed) {
                 headed = true;
                 TextView h = new TextView(this);
@@ -542,9 +581,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(I18n.t("side.instances"))
                 .setItems(rows, (d, w) -> {
-                    Inst.setActive(this, all.get(w).id);
-                    toast(I18n.t("inst.use_ok", all.get(w).id, all.get(w).name));
-                    refreshSessionList();
+                    selectInstance(all.get(w).id);
                 })
                 .setPositiveButton(I18n.t("common.close"), null)
                 .show();
@@ -670,6 +707,10 @@ public final class MainActivity extends Activity {
 
     private void switchTo(TerminalSession s) {
         current = s;
+        int in = instOf(s);
+        LAST_OF.put(in, s);
+        Inst.setActive(this, in);
+        InstanceTabs.opened(in);
         boolean win = isWindow(s);
         windowRow.setVisibility(win ? View.VISIBLE : View.GONE);
         terminal.setTextSize(win ? (int) (prefs.windowFont() * getResources().getDisplayMetrics().density) : fontPx());
@@ -677,6 +718,7 @@ public final class MainActivity extends Activity {
         terminal.onScreenUpdated();
         terminal.requestFocus();
         refreshSessionList();
+        if (tabs != null) tabs.refresh();
     }
 
     private final TerminalSessionClient sessionClient = new TerminalSessionClient() {
@@ -693,14 +735,19 @@ public final class MainActivity extends Activity {
         public void onSessionFinished(TerminalSession finished) {
             DLog.i("session", "finished " + finished.mSessionName + " status=" + finished.getExitStatus());
             int idx = SESSIONS.indexOf(finished);
+            int fin = instOf(finished);
             SESSIONS.remove(finished);
             SESSION_INST.remove(finished);
+            if (LAST_OF.get(fin) == finished) LAST_OF.remove(fin);
             if (SESSIONS.isEmpty()) {
                 finish();
             } else if (finished == current) {
-                switchTo(SESSIONS.get(Math.max(0, Math.min(idx, SESSIONS.size() - 1))));
+                TerminalSession next = null;
+                for (TerminalSession t : SESSIONS) if (instOf(t) == fin) next = t; // stay in the same instance when possible
+                switchTo(next != null ? next : SESSIONS.get(Math.max(0, Math.min(idx, SESSIONS.size() - 1))));
             } else {
                 refreshSessionList();
+                if (tabs != null) tabs.refresh();
             }
         }
 
