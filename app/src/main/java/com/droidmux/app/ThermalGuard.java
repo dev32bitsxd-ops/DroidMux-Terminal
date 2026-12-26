@@ -69,6 +69,11 @@ final class ThermalGuard {
         return running;
     }
 
+    /** True while the guard has paused things because the phone is too hot, low on memory or on low battery. */
+    static boolean paused() {
+        return running && state == State.PAUSED;
+    }
+
     static void addListener(Notice n) {
         if (!LISTENERS.contains(n)) LISTENERS.add(n);
     }

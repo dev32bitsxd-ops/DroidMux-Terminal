@@ -24,6 +24,7 @@ final class ProotShell implements VirtualShell {
     /** Window mode: run this command line instead of an interactive shell. Null for normal sessions. */
     private final String cmdline;
     private final String cwdGuest;
+    private final PluginManager.Box box;
     private boolean waitKey;
     private int exitStatus;
     private final Object lock = new Object();
@@ -47,6 +48,12 @@ final class ProotShell implements VirtualShell {
     }
 
     ProotShell(Context ctx, Distro distro, boolean asRoot, String cmdline, String cwdGuest) {
+        this(ctx, distro, asRoot, cmdline, cwdGuest, null);
+    }
+
+    /** {@code box} is set for a Window opened by a plugin: then the program runs inside that plugin's sandbox. */
+    ProotShell(Context ctx, Distro distro, boolean asRoot, String cmdline, String cwdGuest, PluginManager.Box box) {
+        this.box = box;
         this.ctx = ctx.getApplicationContext();
         this.distro = distro;
         this.asRoot = asRoot;
@@ -73,7 +80,10 @@ final class ProotShell implements VirtualShell {
             guest.add("-c");
             guest.add(cmdline);
         }
-        List<String> argv = AlpineManager.command(ctx, distro, acct, cwdGuest, guest);
+        List<String> argv = box == null
+                ? AlpineManager.command(ctx, distro, acct, cwdGuest, guest)
+                : AlpineManager.command(ctx, distro, acct, cwdGuest, guest, box.binds, false);
+        if (box == null) BootManager.onSessionStart(ctx, distro);
         String[] env = AlpineManager.envArray(AlpineManager.hostEnv(ctx, new Prefs(ctx).prootNoSeccomp()));
         final String text = I18n.t("proot.starting", distro.label);
         Thread spinner = new Thread(new Runnable() {

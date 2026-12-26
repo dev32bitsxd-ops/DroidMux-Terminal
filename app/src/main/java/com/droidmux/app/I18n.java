@@ -395,6 +395,167 @@ final class I18n {
                 + "Not available yet: variables, pipelines, .ps1 scripts. Remove-Item moves to the Trash.\n"
                 + "DroidMux commands: type droidmux");
 
+        // ---- droidmux-boot
+        e("boot.help", "droidmux-boot: autostart for scripts, tools and services (per distro)\n"
+                + "  droidmux-boot list                          entries and their state\n"
+                + "  droidmux-boot add <name> [--service]        create a script (/boot/<name>.sh) or a service (/boot/services/<name>/run)\n"
+                + "  droidmux-boot enable|disable <name>         switch an entry on or off\n"
+                + "  droidmux-boot appstart <name> on|off        run it when the app opens instead of when a session opens\n"
+                + "  droidmux-boot run <name>                    run a script now / start a service now\n"
+                + "  droidmux-boot stop <name> | stop-all        stop services\n"
+                + "  droidmux-boot remove <name>                 move an entry to the Trash\n"
+                + "  droidmux-boot log [name] [-n 40]            boot log, or the log of a service\n"
+                + "  droidmux-boot safe                          stop everything and switch all entries off\n"
+                + "  droidmux-boot on|off                        the main switch for all distros\n"
+                + "  droidmux-boot export | import <file>        back up /boot to C:\\DroidMux\\boot-backup, or restore it\n"
+                + "Add --distro <id> to use another distro. Boot never blocks a session: it runs in the background.\n"
+                + "If something goes wrong: droidmux-boot off   (or create the file C:\\DroidMux\\no-boot)");
+        e("boot.global_on", "Boot is on.");
+        e("boot.global_off", "Boot is off. Nothing runs at boot until you run: droidmux-boot on");
+        e("boot.stopped_all", "Stopped all running services.");
+        e("boot.stopped_n", "Stopped %s service(s).");
+        e("boot.header", "Boot entries in %s (boot is %s):");
+        e("boot.marker", "[C:\\DroidMux\\no-boot exists: boot is skipped]");
+        e("boot.row", "  %-8s %-24s %-4s %s");
+        e("boot.empty", "No entries yet. Create one with: droidmux-boot add <name>   (add --service for a service)");
+        e("boot.timeouts", "Script time limit: %s s. A service that keeps dying is restarted %s times, then switched off. Edit /boot/droidmux/config/boot.conf to change this.");
+        e("boot.usage_add", "Usage: droidmux-boot add <name> [--service]   (name: letters, digits, . _ -)");
+        e("boot.exists", "%s already exists.");
+        e("boot.created_script", "Created %s. Edit it inside Linux (for example: nano %s). It runs once at boot.");
+        e("boot.created_service", "Created service %s. Edit it inside Linux (for example: nano %s). Put the program in the foreground (use exec).");
+        e("boot.usage_name", "Usage: droidmux-boot %s <name>");
+        e("boot.unknown", "No boot entry named %s. See: droidmux-boot list");
+        e("boot.enabled", "%s is on.");
+        e("boot.disabled", "%s is off.");
+        e("boot.usage_appstart", "Usage: droidmux-boot appstart <name> on|off");
+        e("boot.appstart_set", "%s: app-start is %s.");
+        e("boot.ask_remove", "Move %s to the Trash? You can restore it from there. [y/N]: ");
+        e("boot.removed", "%s moved to the Trash.");
+        e("boot.svc_started", "Service %s started.");
+        e("boot.svc_already", "Service %s is already running.");
+        e("boot.running", "Running %s ...");
+        e("boot.exit", "Exit code: %s");
+        e("boot.stopped", "Stopped %s.");
+        e("boot.not_running", "%s is not running.");
+        e("boot.no_log", "The log is empty.");
+        e("boot.safe_info", "Safe mode for %s: all running services stop and every script and service is switched off (the files stay). The old settings are kept in boot.conf.bak.");
+        e("boot.safe_ask", "Continue? [y/N]: ");
+        e("boot.safe_done", "Done. Switch entries back on one by one with: droidmux-boot enable <name>");
+        e("boot.export_failed", "Cannot back up /boot (is the distro working?).");
+        e("boot.exported", "Backed up to %s");
+        e("boot.usage_import", "Usage: droidmux-boot import <file.tar.gz>   (a file on C:\\ made by droidmux-boot export)");
+        e("boot.import_missing", "Cannot use %s: it must be a file on C:\\.");
+        e("boot.import_info", "Restore %s into /boot of %s. Files with the same name are overwritten.");
+        e("boot.import_ask", "A backup of the current /boot is made first. Continue? [y/N]: ");
+        e("boot.import_nosafety", "Cannot make the safety backup, so nothing was restored.");
+        e("boot.import_failed", "Restore failed: %s");
+        e("boot.imported", "Restored. The previous /boot was saved to %s");
+
+        // ---- droidmux-plugin
+        e("plugin.help", "droidmux-plugin: plugins that run inside Linux, with 3 access levels\n"
+                + "  droidmux-plugin sample                      write a sample plugin to C:\\DroidMux\\plugins-inbox\\hello\n"
+                + "  droidmux-plugin install <folder|file.tar.gz|https://...>   install (shows what it asks for, then asks you)\n"
+                + "  droidmux-plugin list | info <name>          installed plugins\n"
+                + "  droidmux-plugin run <name> [command] [args] [--timeout S]\n"
+                + "  droidmux-plugin level <name> [1|2|3]        show or change the access level\n"
+                + "  droidmux-plugin enable|disable <name>\n"
+                + "  droidmux-plugin autostart <name> on|off     run its boot script when the distro boots (Layanan or higher)\n"
+                + "  droidmux-plugin forget <name>               forget \"always allow\" answers\n"
+                + "  droidmux-plugin edit <name> [file]          edit its files (opens a Window)\n"
+                + "  droidmux-plugin export <name>               save its files and data to C:\\DroidMux\\plugin-export\n"
+                + "  droidmux-plugin data-import <name> <file>   restore its data\n"
+                + "  droidmux-plugin remove <name> [--data]      to the Trash; with --data its data is deleted too\n"
+                + "  droidmux-plugin audit [name]                what plugins did and what was refused\n"
+                + "Levels: 1 Standar (own folders + C:\\DroidMux), 2 Layanan (+ notifications, keep-alive, Windows, autostart),\n"
+                + "3 Aplikasi (+ open apps, clipboard, read settings; each asks you). Plugins never get Shizuku or ADB.\n"
+                + "Add --distro <id> to use another distro.");
+        e("plugin.no_manifest", "No plugin.json found.");
+        e("plugin.bad_manifest", "plugin.json is not valid: %s");
+        e("plugin.has_link", "The plugin contains a link or special file (%s). Plugins must be plain files.");
+        e("plugin.too_big", "The plugin is too big (limit 2000 files, 64 MB).");
+        e("plugin.rate", "too many requests, slow down");
+        e("plugin.dangerous", "this kind of action is never allowed for plugins");
+        e("plugin.unknown_action", "unknown action: %s");
+        e("plugin.need_level", "needs level %s, this plugin has %s");
+        e("plugin.refused", "refused by the user");
+        e("plugin.what_open", "open the app %s");
+        e("plugin.what_clip_get", "read the clipboard");
+        e("plugin.what_clip_set", "put this text on the clipboard: %s");
+        e("plugin.ask_title", "Plugin request");
+        e("plugin.ask_msg", "The plugin \"%s\" (level %s) wants to:\n\n%s");
+        e("plugin.allow_once", "Allow once");
+        e("plugin.allow_always", "Always allow");
+        e("plugin.deny", "Deny");
+        e("plugin.killed_rate", "The plugin was stopped: it sent too many requests.");
+        e("plugin.killed_time", "The plugin was stopped: time limit of %s s reached.");
+        e("plugin.killed_hot", "The plugin was stopped: the phone is too hot or low on resources.");
+        e("plugin.usage_name", "Usage: droidmux-plugin %s <name>");
+        e("plugin.not_installed", "No plugin named %s is installed. See: droidmux-plugin list");
+        e("plugin.header", "Plugins in %s:");
+        e("plugin.none", "No plugins yet. Try: droidmux-plugin sample");
+        e("plugin.row", "  %-16s %-8s level %-12s %s");
+        e("plugin.state_changed", "files changed");
+        e("plugin.state_broken", "broken");
+        e("plugin.state_unapproved", "not approved");
+        e("plugin.info", "Plugin %s\n  version: %s\n  about: %s\n  level: %s (the plugin asks for: %s)\n  enabled: %s, autostart: %s\n"
+                + "  files: %s\n  size: %s files, %s KB\n  network (declared): %s, read-only (declared): %s");
+        e("plugin.info_cmds", "  commands: %s   boot script: %s");
+        e("plugin.info_remember", "  \"Always allow\" answers: %s");
+        e("plugin.info_where", "  files: %s (inside Linux)   data: %s (private, shown only while it runs)");
+        e("plugin.usage_install", "Usage: droidmux-plugin install <folder | file.tar.gz | https://...>");
+        e("plugin.https_only", "Only https:// addresses are accepted.");
+        e("plugin.downloading", "Downloading %s ...");
+        e("plugin.src_missing", "Cannot use %s: give a folder or a .tar.gz file.");
+        e("plugin.summary", "Plugin %s %s\n  about: %s\n  size: %s files, %s KB, fingerprint %s\n  network (declared): %s, read-only (declared): %s");
+        e("plugin.net_note", "Note: proot cannot block the network or make a folder read-only, so those two lines are only what the plugin says about itself.");
+        e("plugin.web_note", "This plugin comes from the internet, so it starts at level 1 Standar. %s");
+        e("plugin.update_note", "This replaces the installed plugin (it now has level %s). The old files go to the Trash; its data is kept.");
+        e("plugin.asks_level", "It asks for level %s:");
+        e("plugin.level1", "Level 1, Standar: its own files and data, and C:\\DroidMux. It can only ask DroidMux to write a log line.");
+        e("plugin.level2", "Level 2, Layanan: everything in Standar, plus notifications, keep-alive while it runs, its own Windows, and autostart at boot (if you allow it).");
+        e("plugin.level3", "Level 3, Aplikasi: everything in Layanan, plus open another app, read or write the clipboard, read DroidMux settings. Each of those asks you first (or you choose Always allow). Shizuku/ADB, installing apps, flashing and security changes are NEVER available to plugins.");
+        e("plugin.ask_install", "Install %s with level %s? [y/N]: ");
+        e("plugin.ask_autostart", "Run its boot script (%s) every time the distro boots? [y/N]: ");
+        e("plugin.copy_mismatch", "The copied files do not match the checked ones. Nothing was installed.");
+        e("plugin.installed", "Installed %s with level %s. Files: %s (inside Linux).");
+        e("plugin.try_run", "Run it with: droidmux-plugin run %s");
+        e("plugin.usage_run", "Usage: droidmux-plugin run <name> [command] [args] [--timeout SECONDS]");
+        e("plugin.is_disabled", "%s is switched off. Use: droidmux-plugin enable %s");
+        e("plugin.changed", "The files of %s changed since you approved them, and it has level %s.");
+        e("plugin.ask_reapprove", "Approve the changed files and run? [y/N]: ");
+        e("plugin.declares_more", "Note: plugin.json now asks for level %s but you approved %s. Raise it with: droidmux-plugin level %s <n>");
+        e("plugin.unknown_command", "%s has no such command. Commands: %s");
+        e("plugin.pick_command", "Which command? %s has: %s   Use: droidmux-plugin run %s <command>");
+        e("plugin.finished", "[%s finished with code %s after %s s]");
+        e("plugin.enabled", "%s is on.");
+        e("plugin.disabled", "%s is off.");
+        e("plugin.level_now", "%s has level %s.");
+        e("plugin.usage_level", "Usage: droidmux-plugin level <name> [1|2|3|standar|layanan|aplikasi]");
+        e("plugin.level_same", "%s already has that level.");
+        e("plugin.raise_info", "Raising %s to level %s gives it more:");
+        e("plugin.raise_ask", "Raise %s to level %s? [y/N]: ");
+        e("plugin.level_set", "%s now has level %s. Its \"Always allow\" answers were cleared.");
+        e("plugin.usage_autostart", "Usage: droidmux-plugin autostart <name> on|off");
+        e("plugin.no_boot", "%s has no boot script in plugin.json.");
+        e("plugin.autostart_level", "Autostart needs level 2 Layanan or higher. Use: droidmux-plugin level %s 2");
+        e("plugin.autostart_set", "%s: autostart is %s.");
+        e("plugin.forgot", "%s: forgot %s \"Always allow\" answer(s).");
+        e("plugin.remove_info", "Remove %s: its files go to the Trash (you can restore them). Its data stays; add --data to delete it too.");
+        e("plugin.remove_info_data", "Remove %s: its files go to the Trash, and its DATA IS DELETED for good.");
+        e("plugin.remove_ask", "Remove %s? [y/N]: ");
+        e("plugin.remove_type", "Type the plugin name (%s) to confirm deleting its data: ");
+        e("plugin.removed", "%s removed.");
+        e("plugin.editing", "Opening %s (%s) in a Window. If you change files of a plugin with level 2 or 3, it asks you to approve them again on its next run.");
+        e("plugin.export_failed", "Export failed: %s");
+        e("plugin.exported", "Saved:\n  %s\n  %s");
+        e("plugin.usage_dataimport", "Usage: droidmux-plugin data-import <name> <file.tar.gz>");
+        e("plugin.dataimport_info", "This restores data into %s and overwrites files with the same name.");
+        e("plugin.dataimport_ask", "A backup of the current data is made first. Continue? [y/N]: ");
+        e("plugin.dataimported", "Data of %s restored. The previous data was saved to %s (if there was any).");
+        e("plugin.audit_none", "Nothing in the audit log yet.");
+        e("plugin.sample_exists", "The sample is already at %s");
+        e("plugin.sample_made", "Sample plugin written to %s\nInstall it with: droidmux-plugin install %s");
+
         e("dm.list", "DroidMux commands:\n"
                 + "  droidmux-setup-components   install Linux distros and packages\n"
                 + "  droidmux-profile [list|create|delete|default] [name] [--distro id]   accounts per distro\n"
@@ -410,6 +571,8 @@ final class I18n {
                 + "  droidmux-thermal [status|on|off|resume]    heat / memory / battery guard\n"
                 + "  droidmux-apk [setup|new|build|clean|list]   build simple Android apps on the phone\n"
                 + "  droidmux-compiler [list|install|remove|build]   compilers and build tools inside Linux\n"
+                + "  droidmux-plugin [sample|install|list|run|level|...]   plugins with 3 access levels (Standar, Layanan, Aplikasi)\n"
+                + "  droidmux-boot [list|add|enable|run|log|safe|...]   autostart scripts and services from /boot\n"
                 + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");
 

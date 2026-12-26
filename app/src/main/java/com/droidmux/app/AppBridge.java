@@ -1,5 +1,8 @@
 package com.droidmux.app;
 
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +59,73 @@ final class AppBridge {
                 a.openWindow(d, guestCwd, cmdline);
             }
         });
+    }
+
+    /** Same, for a sandboxed plugin program (see PluginManager.Box). */
+    static void openWindow(final Distro d, final String guestCwd, final String cmdline, final PluginManager.Box box) {
+        final MainActivity a = activity;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                a.openWindow(d, guestCwd, cmdline, box);
+            }
+        });
+    }
+
+    private static final Object CONFIRM_LOCK = new Object();
+
+    /**
+     * Shows a dialog on the screen and waits for the answer: 0 = deny, 1 = allow once, 2 = allow and remember.
+     * No visible app, no answer within a minute, or any error means deny.
+     */
+    static int confirm(final String title, final String message, final String once, final String always, final String deny) {
+        final MainActivity a = activity;
+        if (a == null) return 0;
+        synchronized (CONFIRM_LOCK) {
+            final BlockingQueue<Integer> answer = new LinkedBlockingQueue<>();
+            try {
+                a.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            AlertDialog.Builder b = new AlertDialog.Builder(a);
+                            b.setTitle(title);
+                            b.setMessage(message);
+                            b.setCancelable(false);
+                            b.setPositiveButton(once, new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface dialog, int which) {
+                                    answer.offer(1);
+                                }
+                            });
+                            if (always != null) {
+                                b.setNeutralButton(always, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        answer.offer(2);
+                                    }
+                                });
+                            }
+                            b.setNegativeButton(deny, new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface dialog, int which) {
+                                    answer.offer(0);
+                                }
+                            });
+                            b.show();
+                        } catch (RuntimeException e) {
+                            DLog.e("plugin", "cannot show the dialog", e);
+                            answer.offer(0);
+                        }
+                    }
+                });
+                Integer r = answer.poll(60, TimeUnit.SECONDS);
+                return r == null ? 0 : r;
+            } catch (InterruptedException | RuntimeException e) {
+                return 0;
+            }
+        }
     }
 
     static void openApiSession() {

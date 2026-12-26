@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
         I18n.init(this);
         if (new Prefs(this).keepAlive()) KeepAliveService.start(this);
         WindowBroker.start(this);
+        BootManager.onAppStart(this);
         AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());
         prefs = new Prefs(this);
@@ -289,6 +290,10 @@ public final class MainActivity extends Activity {
 
     /** Opens a Window session: one program, own number (the lowest free one), closes itself when it ends. */
     void openWindow(Distro d, String guestCwd, String cmdline) {
+        openWindow(d, guestCwd, cmdline, null);
+    }
+
+    void openWindow(Distro d, String guestCwd, String cmdline, PluginManager.Box box) {
         if (!distroReady(d)) return;
         boolean[] used = new boolean[SESSIONS.size() + 2];
         for (TerminalSession t : SESSIONS) {
@@ -306,7 +311,7 @@ public final class MainActivity extends Activity {
         String prog = cmdline.replace("'", "").trim().split("\\s+")[0];
         int slash = prog.lastIndexOf('/');
         if (slash >= 0) prog = prog.substring(slash + 1);
-        TerminalSession s = new TerminalSession(new ProotShell(this, d, false, cmdline, guestCwd), 2000, sessionClient);
+        TerminalSession s = new TerminalSession(new ProotShell(this, d, false, cmdline, guestCwd, box), 2000, sessionClient);
         s.mSessionName = "Window " + n + ": " + prog;
         SESSIONS.add(s);
         DLog.i("window", "open " + s.mSessionName + " in " + d.id + " cwd " + guestCwd);

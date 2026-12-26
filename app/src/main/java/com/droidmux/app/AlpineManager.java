@@ -155,6 +155,15 @@ final class AlpineManager {
      * shell. A null {@code guestCwd} means the account's home.
      */
     static List<String> command(Context c, Distro d, Accounts.Account acct, String guestCwd, List<String> guestArgs) {
+        return command(c, d, acct, guestCwd, guestArgs, null, true);
+    }
+
+    /**
+     * Same as above, for sandboxed programs (plugins). {@code extraBinds} are "host:guest" pairs added last, so they
+     * win over everything before them. When {@code fullSdcard} is false only C:\DroidMux is visible, as /sdcard/DroidMux.
+     */
+    static List<String> command(Context c, Distro d, Accounts.Account acct, String guestCwd, List<String> guestArgs,
+                                List<String> extraBinds, boolean fullSdcard) {
         List<String> a = new ArrayList<>();
         a.add(proot(c).getAbsolutePath());
         a.add("--kill-on-exit");
@@ -174,7 +183,12 @@ final class AlpineManager {
         a.add("-b");
         a.add("/sys");
         a.add("-b");
-        a.add(WinFs.cRoot().getAbsolutePath() + ":/sdcard");
+        if (fullSdcard) {
+            a.add(WinFs.cRoot().getAbsolutePath() + ":/sdcard");
+        } else {
+            new File(rootfs(c, d), "sdcard/DroidMux").mkdirs();
+            a.add(WinFs.userDir(c).getAbsolutePath() + ":/sdcard/DroidMux");
+        }
         File shm = new File(c.getFilesDir(), "shm"); // Android has no /dev/shm; Firefox and others want one
         shm.mkdirs();
         shm.setReadable(true, false);
@@ -183,6 +197,12 @@ final class AlpineManager {
         a.add("-b");
         a.add(shm.getAbsolutePath() + ":/dev/shm");
         a.addAll(ProcFix.binds(c)); // after "-b /proc" so the fake files win
+        if (extraBinds != null) {
+            for (String b : extraBinds) {
+                a.add("-b");
+                a.add(b);
+            }
+        }
         a.add("-w");
         a.add(guestCwd == null ? acct.home : guestCwd);
         a.add("/usr/bin/env");
@@ -287,9 +307,16 @@ final class AlpineManager {
 
     /** Runs a command in Alpine without a terminal and returns its output. Times out after {@code seconds}. */
     static Result runCapture(Context c, Distro d, List<String> guestArgs, int seconds, boolean noSeccomp) {
+        return runCapture(c, d, guestArgs, seconds, noSeccomp, null, true);
+    }
+
+    /** Same, inside a sandbox (extra binds, optionally only C:\\DroidMux visible). */
+    static Result runCapture(Context c, Distro d, List<String> guestArgs, int seconds, boolean noSeccomp,
+                             List<String> extraBinds, boolean fullSdcard) {
         final Result res = new Result();
         try {
-            ProcessBuilder pb = new ProcessBuilder(command(c, d, "/root", guestArgs));
+            ProcessBuilder pb = new ProcessBuilder(command(c, d, Accounts.resolve(c, d), "/root", guestArgs,
+                    extraBinds, fullSdcard));
             pb.directory(c.getFilesDir());
             pb.redirectErrorStream(true);
             pb.environment().clear();
