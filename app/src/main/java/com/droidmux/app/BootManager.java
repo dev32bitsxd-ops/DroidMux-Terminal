@@ -592,13 +592,13 @@ final class BootManager {
         return stopAll(null, null);
     }
 
-    /** Number of live services of one instance. */
-    static int serviceSummary(Context c) {
-        int n = 0;
+    /** One line per live service of an instance. */
+    static java.util.List<String> serviceSummary(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
         for (Svc s : SERVICES.values()) {
-            if (Inst.idOf(s.ctx) == Inst.idOf(c) && svcAlive(s)) n++;
+            if (Inst.idOf(s.ctx) == Inst.idOf(c) && svcAlive(s)) out.add(s.d.id + "/" + s.name + " (" + s.state + ")");
         }
-        return n;
+        return out;
     }
 
     /** Forgets that an instance was booted, so the next session boots it again. */
