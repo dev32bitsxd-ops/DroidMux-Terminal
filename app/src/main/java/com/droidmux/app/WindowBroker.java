@@ -38,7 +38,13 @@ final class WindowBroker {
         thread.start();
     }
 
-    private static void scan(Context c) {
+    private static void scan(Context app) {
+        for (Inst.Info in : Inst.list(app)) {
+            scanInstance(Inst.of(app, in.id));
+        }
+    }
+
+    private static void scanInstance(Context c) {
         for (Distro d : Distro.values()) {
             if (!AlpineManager.installed(c, d)) continue;
             File dir = new File(AlpineManager.rootfs(c, d), "tmp/.droidmux-ipc");
@@ -58,7 +64,7 @@ final class WindowBroker {
                     if (lines.length >= 2 && !lines[1].trim().isEmpty()) {
                         String cwd = lines[0].startsWith("/") ? lines[0] : null;
                         DLog.i("window", "request from " + d.id + ": " + lines[1].trim() + " in " + cwd);
-                        AppBridge.openWindow(d, cwd, lines[1].trim());
+                        AppBridge.openWindow(c, d, cwd, lines[1].trim());
                     }
                 } catch (IOException e) {
                     DLog.e("window", "bad request " + f, e);

@@ -60,6 +60,29 @@ public final class MainActivity extends Activity {
 
     /** Kept in statics so sessions survive the activity being recreated. */
     private static final ArrayList<TerminalSession> SESSIONS = new ArrayList<>();
+    /** Which instance each session belongs to (a missing entry means instance 0). */
+    private static final Map<TerminalSession, Integer> SESSION_INST = new HashMap<>();
+
+    /** The context of the instance new sessions are opened in. */
+    private Context ictx() {
+        return Inst.of(this, Inst.active(this));
+    }
+
+    private static int instOf(TerminalSession t) {
+        Integer n = SESSION_INST.get(t);
+        return n == null ? 0 : n;
+    }
+
+    private static String instTag(int n) {
+        return n == 0 ? "" : " [" + n + "]";
+    }
+
+    /** Closes every session of one instance (called when the instance is stopped from the command line). */
+    void closeSessionsOf(int n) {
+        for (TerminalSession t : new ArrayList<>(SESSIONS)) {
+            if (instOf(t) == n) t.finishIfRunning();
+        }
+    }
     private static int counter;
     private static final int REQ_PICK = 77;
 
@@ -88,7 +111,7 @@ public final class MainActivity extends Activity {
         I18n.init(this);
         if (new Prefs(this).keepAlive()) KeepAliveService.start(this);
         WindowBroker.start(this);
-        BootManager.onAppStart(this);
+        BootManager.onAppStart(Inst.of(this, 0));
         AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());
         prefs = new Prefs(this);
@@ -289,12 +312,13 @@ public final class MainActivity extends Activity {
     }
 
     /** Opens a Window session: one program, own number (the lowest free one), closes itself when it ends. */
-    void openWindow(Distro d, String guestCwd, String cmdline) {
-        openWindow(d, guestCwd, cmdline, null);
-    }
-
-    void openWindow(Distro d, String guestCwd, String cmdline, PluginManager.Box box) {
-        if (!distroReady(d)) return;
+    void openWindow(int inst, Distro d, String guestCwd, String cmdline, PluginManager.Box box) {
+        final Context ic = Inst.of(this, inst);
+        if (!distroReady(ic, d)) return;
+        if (!Inst.mayStart(this, inst)) {
+            toast(I18n.t("inst.limit_block", Inst.maxRunning(this)));
+            return;
+        }
         boolean[] used = new boolean[SESSIONS.size() + 2];
         for (TerminalSession t : SESSIONS) {
             if (!isWindow(t)) continue;
@@ -311,9 +335,10 @@ public final class MainActivity extends Activity {
         String prog = cmdline.replace("'", "").trim().split("\\s+")[0];
         int slash = prog.lastIndexOf('/');
         if (slash >= 0) prog = prog.substring(slash + 1);
-        TerminalSession s = new TerminalSession(new ProotShell(this, d, false, cmdline, guestCwd, box), 2000, sessionClient);
-        s.mSessionName = "Window " + n + ": " + prog;
+        TerminalSession s = new TerminalSession(new ProotShell(ic, d, false, cmdline, guestCwd, box), 2000, sessionClient);
+        s.mSessionName = "Window " + n + ": " + prog + instTag(inst);
         SESSIONS.add(s);
+        if (inst != 0) SESSION_INST.put(s, inst);
         DLog.i("window", "open " + s.mSessionName + " in " + d.id + " cwd " + guestCwd);
         switchTo(s);
     }
@@ -400,6 +425,10 @@ public final class MainActivity extends Activity {
         div.setBackgroundColor(0xFF333333);
         side.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
+        side.addView(sideItem(I18n.t("side.instances") + instTag(Inst.active(this)), v -> {
+            drawer.closeDrawers();
+            showInstances();
+        }));
         side.addView(sideItem(I18n.t("side.trash"), v -> {
             drawer.closeDrawers();
             showTrash();
@@ -492,7 +521,33 @@ public final class MainActivity extends Activity {
     }
 
     private boolean distroReady(Distro d) {
-        return AlpineManager.installed(this, d) && AlpineManager.prootAvailable(this);
+        return distroReady(ictx(), d);
+    }
+
+    private boolean distroReady(Context ic, Distro d) {
+        return AlpineManager.installed(ic, d) && AlpineManager.prootAvailable(ic);
+    }
+
+    /** Lists the instances; picking one makes it the place where new sessions open. */
+    private void showInstances() {
+        final List<Inst.Info> all = Inst.list(this);
+        final int act = Inst.active(this);
+        String[] rows = new String[all.size()];
+        for (int i = 0; i < rows.length; i++) {
+            Inst.Info in = all.get(i);
+            List<Integer> p = Inst.pids(this, in.id);
+            rows[i] = (in.id == act ? "\u25B6 " : "   ") + in.id + "  " + in.name + "  ("
+                    + (p.isEmpty() ? I18n.t("inst.state_stopped") : I18n.t("inst.state_running", p.size())) + ")";
+        }
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle(I18n.t("side.instances"))
+                .setItems(rows, (d, w) -> {
+                    Inst.setActive(this, all.get(w).id);
+                    toast(I18n.t("inst.use_ok", all.get(w).id, all.get(w).name));
+                    refreshSessionList();
+                })
+                .setPositiveButton(I18n.t("common.close"), null)
+                .show();
     }
 
     /** Session kinds for Linux are the distro id ("debian") or "root:" + id for a root-named session. */
@@ -556,7 +611,7 @@ public final class MainActivity extends Activity {
 
     private String[] linuxEnv() {
         Map<String, String> env = new HashMap<>(System.getenv());
-        env.put("HOME", WinFs.home(this).getAbsolutePath());
+        env.put("HOME", WinFs.home(ictx()).getAbsolutePath());
         env.put("TERM", "xterm-256color");
         env.put("LANG", "en_US.UTF-8");
         env.put("TMPDIR", getCacheDir().getAbsolutePath());
@@ -579,30 +634,37 @@ public final class MainActivity extends Activity {
             showApiInfo();
             return;
         }
+        final int inst = Inst.active(this);
+        final Context ic = ictx();
+        if (kindDistro(kind) != null && !Inst.mayStart(this, inst)) {
+            toast(I18n.t("inst.limit_block", Inst.maxRunning(this)));
+            return;
+        }
         counter++;
         TerminalSession s;
         String label;
         if (kind.equals(Prefs.API)) {
             ApiProviders.Provider pv = ApiProviders.current(this);
             label = (pv.id().equals(ApiProviders.SHIZUKU_ID) ? "Shizuku " : "API ") + counter;
-            s = new TerminalSession(new WinShell(this, WinShell.Mode.API), 2000, sessionClient);
+            s = new TerminalSession(new WinShell(ic, WinShell.Mode.API), 2000, sessionClient);
         } else if (kindDistro(kind) != null) {
             Distro dd = kindDistro(kind);
             boolean asRoot = kind.startsWith("root:");
             label = dd.label.split(" ")[0] + (asRoot ? " root " : " ") + counter;
-            s = new TerminalSession(new ProotShell(this, dd, asRoot), 2000, sessionClient);
+            s = new TerminalSession(new ProotShell(ic, dd, asRoot), 2000, sessionClient);
         } else if (kind.equals(Prefs.LINUX)) {
             label = "Linux " + counter;
-            s = new TerminalSession("/system/bin/sh", WinFs.home(this).getAbsolutePath(), new String[]{"sh"},
+            s = new TerminalSession("/system/bin/sh", WinFs.home(ic).getAbsolutePath(), new String[]{"sh"},
                     linuxEnv(), 2000, sessionClient);
         } else {
             WinShell.Mode m = kind.equals(Prefs.PS) ? WinShell.Mode.POWERSHELL : WinShell.Mode.CMD;
             label = (m == WinShell.Mode.CMD ? "CMD " : "PS ") + counter;
-            s = new TerminalSession(new WinShell(this, m), 2000, sessionClient);
+            s = new TerminalSession(new WinShell(ic, m), 2000, sessionClient);
         }
-        s.mSessionName = label;
+        s.mSessionName = label + instTag(inst);
         SESSIONS.add(s);
-        DLog.i("session", "new " + label);
+        if (inst != 0) SESSION_INST.put(s, inst);
+        DLog.i("session", "new " + label + " in instance " + inst);
         switchTo(s);
     }
 
@@ -632,6 +694,7 @@ public final class MainActivity extends Activity {
             DLog.i("session", "finished " + finished.mSessionName + " status=" + finished.getExitStatus());
             int idx = SESSIONS.indexOf(finished);
             SESSIONS.remove(finished);
+            SESSION_INST.remove(finished);
             if (SESSIONS.isEmpty()) {
                 finish();
             } else if (finished == current) {
@@ -874,7 +937,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showTrash() {
-        final List<Trash.Item> items = Trash.list(this);
+        final List<Trash.Item> items = Trash.list(ictx());
         AlertDialog.Builder b = new AlertDialog.Builder(this, DIALOG_THEME).setTitle(I18n.t("trash.title"));
         if (items.isEmpty()) {
             b.setMessage(I18n.t("trash.empty_msg"));
@@ -889,7 +952,7 @@ public final class MainActivity extends Activity {
                     .setTitle(I18n.t("trash.empty_confirm_title"))
                     .setMessage(I18n.t("trash.empty_confirm"))
                     .setPositiveButton(I18n.t("trash.empty_button"), (d2, w2) -> {
-                        int n = Trash.empty(MainActivity.this);
+                        int n = Trash.empty(ictx());
                         DLog.i("trash", "emptied " + n);
                         toast(I18n.t("trash.emptied", n));
                     })

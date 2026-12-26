@@ -616,7 +616,7 @@ final class AlpineManager {
                 }
                 WinFs.deleteTree(root);
             }
-            Accounts.forget(d);
+            Accounts.forget(c, d);
             root.mkdirs();
             int n;
             final long total = Math.max(1, dl.length());

@@ -556,6 +556,78 @@ final class I18n {
         e("plugin.sample_exists", "The sample is already at %s");
         e("plugin.sample_made", "Sample plugin written to %s\nInstall it with: droidmux-plugin install %s");
 
+        e("side.instances", "Instances");
+        e("inst.help", "droidmux-instance: separate DroidMux instances (own distros, home, accounts, trash, boot, plugins)\n"
+                + "  droidmux-instance list | status | info [n]      instances and what runs in them\n"
+                + "  droidmux-instance create [name]                 new empty instance\n"
+                + "  droidmux-instance use <n>                       new sessions open in instance n\n"
+                + "  droidmux-instance rename <n> <name>\n"
+                + "  droidmux-instance start <n>                     boot its distros now\n"
+                + "  droidmux-instance stop <n> [--force]            stop its processes and close its sessions\n"
+                + "  droidmux-instance restart <n>\n"
+                + "  droidmux-instance kill <n> [--force]            kill its processes at once\n"
+                + "  droidmux-instance clone <n> [name]              copy an instance (needs free space)\n"
+                + "  droidmux-instance delete <n> | undelete | purge delete to a recoverable folder, restore, or erase for good\n"
+                + "  droidmux-instance limit [max]                   how many instances may run at once\n"
+                + "  droidmux-instance audit                         recent actions\n"
+                + "All instances share one Android app: if Android kills DroidMux, every instance stops. C:\\DroidMux is shared.");
+        e("inst.header", "Instances (running at most %s at once):");
+        e("inst.row", "%s %s  %s  [%s]  distros: %s");
+        e("inst.this", "this one");
+        e("inst.star", "* = where new sessions open");
+        e("inst.state_running", "running, %s process(es)");
+        e("inst.state_stopped", "stopped");
+        e("inst.crashed", "crashed (signal %s)");
+        e("inst.exit", "exit %s");
+        e("inst.min_ago", "%s min ago");
+        e("inst.usage_n", "Usage: droidmux-instance %s <number|name>");
+        e("inst.unknown", "No instance called %s.");
+        e("inst.status_row", "%s  %s  %s process(es)  pids %s");
+        e("inst.none_running", "No instance has running processes.");
+        e("inst.calculating", "Calculating size...");
+        e("inst.info", "Instance %s (%s)\n  folder:  %s\n  size:    %s\n  distros: %s\n  state:   %s\n  created: %s\n  active:  %s");
+        e("inst.bad_name", "Names are 1-24 characters: letters, digits, space, _ . - and they start with a letter or digit.");
+        e("inst.created", "Instance %s (%s) created, empty.\nUse it: droidmux-instance use %s, open a new session, then install a distro there.\nTo copy another instance instead: droidmux-instance clone <n> (new one is %s).");
+        e("inst.use_ok", "New sessions now open in instance %s (%s).");
+        e("inst.limit_warn", "Note: %s instances are already running, which is the limit. Raise it with droidmux-instance limit.");
+        e("inst.limit_block", "Instance limit reached (%s running). Stop one or raise it with droidmux-instance limit.");
+        e("inst.renamed", "Instance %s is now called %s.");
+        e("inst.nothing_installed", "Instance %s has no distro yet. Run: droidmux-instance use %s, open a new session and install one.");
+        e("inst.started", "Instance %s (%s): boot started for %s distro(s).");
+        e("inst.stop_self", "You are inside instance %s. Add --force to stop it (this session will close).");
+        e("inst.stopped", "Instance %s (%s) stopped (%s needed SIGKILL).");
+        e("inst.stopped_hard", "Instance %s (%s) stopped; %s process(es) needed SIGKILL.");
+        e("inst.kill_info", "This kills every process of instance %s (%s) at once. Unsaved work in it is lost.");
+        e("inst.kill_ask", "Kill them? (y/N) ");
+        e("inst.killed", "Instance %s (%s) killed.");
+        e("inst.clone_running", "Instance %s is running. Stop it first.");
+        e("inst.clone_nothing", "Instance %s has nothing to copy.");
+        e("inst.clone_space", "Not enough free space: need about %s, free %s.");
+        e("inst.clone_info", "Copy instance %s (%s): about %s needed, %s free. This can take several minutes.");
+        e("inst.clone_ask", "Continue? (y/N) ");
+        e("inst.cloning", "Copying...");
+        e("inst.clone_failed", "Copy failed: %s");
+        e("inst.cloned", "Instance %s copied to %s (%s). Use it: droidmux-instance use %s");
+        e("inst.no_delete_0", "Instance 0 (Main) cannot be deleted.");
+        e("inst.delete_self", "You are inside this instance. Switch with droidmux-instance use <n> first.");
+        e("inst.delete_running", "Instance %s is running. Stop it first.");
+        e("inst.delete_info", "Instance %s (%s), %s, is moved to a recoverable folder. Bring it back with droidmux-instance undelete.");
+        e("inst.delete_type", "Type the name (%s) to confirm: ");
+        e("inst.deleted", "Instance %s (%s) deleted.");
+        e("inst.no_deleted", "No deleted instances.");
+        e("inst.gone_row", "  %s  %s  deleted %s");
+        e("inst.undelete_hint", "Restore one with: droidmux-instance undelete <number|name>");
+        e("inst.undeleted", "Instance %s restored as number %s.");
+        e("inst.purge_info", "%s deleted instance(s) will be erased for good. This cannot be undone.");
+        e("inst.purge_type", "Type purge to confirm: ");
+        e("inst.purged", "Erased.");
+        e("inst.usage_limit", "Usage: droidmux-instance limit [1-8]");
+        e("inst.limit", "At most %s instances run at once (hard maximum %s instances in total).");
+        e("inst.audit_none", "Nothing in the audit log yet.");
+        e("inst.too_many", "At most %s instances are allowed.");
+        e("inst.name_taken", "The name %s is already used.");
+        e("inst.cannot_move", "Cannot move %s");
+
         e("dm.list", "DroidMux commands:\n"
                 + "  droidmux-setup-components   install Linux distros and packages\n"
                 + "  droidmux-profile [list|create|delete|default] [name] [--distro id]   accounts per distro\n"
@@ -572,6 +644,7 @@ final class I18n {
                 + "  droidmux-apk [setup|new|build|clean|list]   build simple Android apps on the phone\n"
                 + "  droidmux-compiler [list|install|remove|build]   compilers and build tools inside Linux\n"
                 + "  droidmux-plugin [sample|install|list|run|level|...]   plugins with 3 access levels (Standar, Layanan, Aplikasi)\n"
+                + "  droidmux-instance [list|create|use|start|stop|clone|delete|...]   separate instances (files/Apps/N)\n"
                 + "  droidmux-boot [list|add|enable|run|log|safe|...]   autostart scripts and services from /boot\n"
                 + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"
                 + "  winget install|uninstall|search|list|upgrade <name>   package manager (apk / apt / pacman)");

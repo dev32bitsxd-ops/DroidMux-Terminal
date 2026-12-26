@@ -140,16 +140,17 @@ final class BootManager {
         }
     }
 
-    private static String failKey(Distro d, String entry) {
-        return "fail." + d.id + "." + entry;
+    private static String failKey(Context c, Distro d, String entry) {
+        int n = Inst.idOf(c);
+        return "fail." + (n == 0 ? "" : n + ".") + d.id + "." + entry;
     }
 
     private static int fails(Context c, Distro d, String entry) {
-        return sp(c).getInt(failKey(d, entry), 0);
+        return sp(c).getInt(failKey(c, d, entry), 0);
     }
 
     private static void setFails(Context c, Distro d, String entry, int n) {
-        sp(c).edit().putInt(failKey(d, entry), n).apply();
+        sp(c).edit().putInt(failKey(c, d, entry), n).apply();
     }
 
     // ------------------------------------------------------------------ configuration file
@@ -328,7 +329,7 @@ final class BootManager {
     static void onSessionStart(final Context c, final Distro d) {
         final Context app = c.getApplicationContext();
         synchronized (BootManager.class) {
-            if (!BOOTED.add(d.id)) return;
+            if (!BOOTED.add(Inst.idOf(c) + "/" + d.id)) return;
         }
         Thread t = new Thread(new Runnable() {
             @Override
@@ -437,8 +438,8 @@ final class BootManager {
         }
     }
 
-    private static String svcKey(Distro d, String name) {
-        return d.id + "/" + name;
+    private static String svcKey(Context c, Distro d, String name) {
+        return Inst.idOf(c) + "/" + d.id + "/" + name;
     }
 
     private static boolean svcAlive(Svc s) {
@@ -446,7 +447,7 @@ final class BootManager {
     }
 
     private static boolean startService(Context c, Distro d, Conf cf, String name) {
-        String key = svcKey(d, name);
+        String key = svcKey(c, d, name);
         synchronized (SERVICES) {
             Svc old = SERVICES.get(key);
             if (svcAlive(old)) return false;
@@ -574,6 +575,7 @@ final class BootManager {
         for (Map.Entry<String, Svc> e : SERVICES.entrySet()) {
             Svc s = e.getValue();
             if (only != null && s.d != only) continue;
+            if (c != null && Inst.idOf(s.ctx) != Inst.idOf(c)) continue;
             if (svcAlive(s)) {
                 s.stop = true;
                 Process p = s.proc;
@@ -585,8 +587,46 @@ final class BootManager {
         return n;
     }
 
-    private static boolean stopOne(Distro d, String name) {
-        Svc s = SERVICES.get(svcKey(d, name));
+    /** Stops the services of every instance (the global switch). */
+    static int stopEverything() {
+        return stopAll(null, null);
+    }
+
+    /** Number of live services of one instance. */
+    static int serviceSummary(Context c) {
+        int n = 0;
+        for (Svc s : SERVICES.values()) {
+            if (Inst.idOf(s.ctx) == Inst.idOf(c) && svcAlive(s)) n++;
+        }
+        return n;
+    }
+
+    /** Forgets that an instance was booted, so the next session boots it again. */
+    static void forgetBoot(Context ic) {
+        String pre = Inst.idOf(ic) + "/";
+        synchronized (BootManager.class) {
+            java.util.Iterator<String> it = BOOTED.iterator();
+            while (it.hasNext()) {
+                if (it.next().startsWith(pre)) it.remove();
+            }
+        }
+    }
+
+    /** Boots every installed distro of an instance now; returns how many were started. */
+    static int bootInstance(Context ic) {
+        forgetBoot(ic);
+        int n = 0;
+        for (Distro d : Distro.values()) {
+            if (AlpineManager.installed(ic, d)) {
+                onSessionStart(ic, d);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static boolean stopOne(Context c, Distro d, String name) {
+        Svc s = SERVICES.get(svcKey(c, d, name));
         if (!svcAlive(s)) return false;
         s.stop = true;
         Process p = s.proc;
@@ -627,7 +667,7 @@ final class BootManager {
             sp(ctx).edit().putBoolean("enabled", sub.equals("on")).apply();
             DLog.i("boot-audit", "global boot " + sub);
             con.print(I18n.t(sub.equals("on") ? "boot.global_on" : "boot.global_off"));
-            if (sub.equals("off") && stopAll(ctx, null) > 0) con.print(I18n.t("boot.stopped_all"));
+            if (sub.equals("off") && stopEverything() > 0) con.print(I18n.t("boot.stopped_all"));
             return;
         }
         Distro d = chosen != null ? chosen : AlpineManager.mainDistro(ctx);
@@ -692,7 +732,7 @@ final class BootManager {
         }
         for (String s : services(ctx, d)) {
             n++;
-            Svc sv = SERVICES.get(svcKey(d, s));
+            Svc sv = SERVICES.get(svcKey(ctx, d, s));
             String st = svcAlive(sv) ? sv.state + ", restarts " + sv.restarts : "not running";
             con.print(I18n.t("boot.row", "service", s, cf.off.contains("svc/" + s) ? "off" : "on",
                     (cf.appstart.contains("svc/" + s) ? "app-start, " : "") + st));
@@ -775,7 +815,7 @@ final class BootManager {
                 setFails(ctx, d, key, 0);
             } else {
                 cf.off.add(key);
-                if (key.startsWith("svc/")) stopOne(d, key.substring(4));
+                if (key.startsWith("svc/")) stopOne(ctx, d, key.substring(4));
             }
             saveConf(ctx, d, cf);
             DLog.i("boot-audit", d.id + " " + (on ? "enable " : "disable ") + key);
@@ -824,7 +864,7 @@ final class BootManager {
         }
         try {
             File target = key.startsWith("svc/") ? new File(boot(ctx, d), "services/" + key.substring(4)) : new File(boot(ctx, d), key);
-            if (key.startsWith("svc/")) stopOne(d, key.substring(4));
+            if (key.startsWith("svc/")) stopOne(ctx, d, key.substring(4));
             Trash.moveToTrash(ctx, target);
             Conf cf = loadConf(ctx, d);
             cf.off.remove(key);
@@ -863,7 +903,7 @@ final class BootManager {
             con.print(I18n.t("boot.usage_name", "stop"));
             return;
         }
-        con.print(I18n.t(stopOne(d, args.get(0)) ? "boot.stopped" : "boot.not_running", args.get(0)));
+        con.print(I18n.t(stopOne(ctx, d, args.get(0)) ? "boot.stopped" : "boot.not_running", args.get(0)));
     }
 
     private static void showLog(Context ctx, DmCommands.Console con, Distro d, List<String> args) {

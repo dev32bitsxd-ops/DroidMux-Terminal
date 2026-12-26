@@ -54,6 +54,7 @@ final class DmCommands {
             case "droidmux-compiler":
             case "droidmux-apk":
             case "droidmux-boot":
+            case "droidmux-instance":
             case "droidmux-plugin":
             case "start":
             case "run":
@@ -65,7 +66,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "droidmux-compiler", "droidmux-apk", "droidmux-boot", "droidmux-plugin", "start", "run", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "droidmux-compiler", "droidmux-apk", "droidmux-boot", "droidmux-instance", "droidmux-plugin", "start", "run", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -114,6 +115,9 @@ final class DmCommands {
                     break;
                 case "droidmux-boot":
                     BootManager.command(ctx, con, args);
+                    break;
+                case "droidmux-instance":
+                    InstanceManager.command(ctx, con, args);
                     break;
                 case "droidmux-plugin":
                     PluginManager.command(ctx, con, args);
@@ -904,7 +908,7 @@ final class DmCommands {
                 con.print(I18n.t("alp.backup_failed", e.getMessage()));
                 return;
             }
-            Accounts.forget(d);
+            Accounts.forget(ctx, d);
             boolean gone = WinFs.deleteTree(AlpineManager.base(ctx, d));
             DLog.i("distro", "removed " + d.id + " ok=" + gone);
             con.print(I18n.t(gone ? "distro.removed" : "distro.remove_partial", d.label));
@@ -951,7 +955,7 @@ final class DmCommands {
         List<String> conv = new ArrayList<>();
         for (String a : args) conv.add(WinFs.convertPathsAlpine(a));
         con.print(I18n.t("window.opening", args.get(0)));
-        AppBridge.openWindow(d, AlpineManager.guestPath(ctx, d, con.cwd()), quoteArgs(conv));
+        AppBridge.openWindow(ctx, d, AlpineManager.guestPath(ctx, d, con.cwd()), quoteArgs(conv));
     }
 
     /** Runs a program in the current session, even when it is on the list that normally opens a Window. */

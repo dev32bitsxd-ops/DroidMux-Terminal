@@ -122,6 +122,7 @@ final class ProotShell implements VirtualShell {
                         @Override
                         public void onExit(int status) {
                             DLog.i("shell", distro.id + " exit " + status);
+                            Inst.noteExit(ctx, status);
                             boolean failed;
                             synchronized (lock) {
                                 failed = !gotOutput;

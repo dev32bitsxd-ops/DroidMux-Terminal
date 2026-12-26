@@ -13,9 +13,16 @@ final class Prefs {
     static final String UBUNTU = "ubuntu";
 
     private final SharedPreferences sp;
+    private final int inst;
 
     Prefs(Context c) {
         sp = c.getSharedPreferences("droidmux", Context.MODE_PRIVATE);
+        inst = Inst.idOf(c);
+    }
+
+    /** Settings that belong to one instance carry its number (instance 0 keeps the old keys). */
+    private String k(String base) {
+        return inst == 0 ? base : base + "@" + inst;
     }
 
     int fontSize() {
@@ -52,20 +59,20 @@ final class Prefs {
 
     /** Distro that runs plain commands (python, git ...): "alpine" or "ubuntu". */
     String mainDistro() {
-        return sp.getString("main_distro", "alpine");
+        return sp.getString(k("main_distro"), "alpine");
     }
 
     void setMainDistro(String v) {
-        sp.edit().putString("main_distro", v).apply();
+        sp.edit().putString(k("main_distro"), v).apply();
     }
 
     /** The account new sessions of a distro use (default droidmux). */
     String account(String distroId) {
-        return sp.getString("account_" + distroId, Accounts.DEFAULT);
+        return sp.getString(k("account_" + distroId), Accounts.DEFAULT);
     }
 
     void setAccount(String distroId, String name) {
-        sp.edit().putString("account_" + distroId, name).apply();
+        sp.edit().putString(k("account_" + distroId), name).apply();
     }
 
     /** Open full-screen programs (browsh, htop ...) in their own Window session automatically. */

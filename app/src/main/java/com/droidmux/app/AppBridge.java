@@ -1,6 +1,7 @@
 package com.droidmux.app;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 
 import java.util.concurrent.BlockingQueue;
@@ -50,25 +51,31 @@ final class AppBridge {
     }
 
     /** Opens a Window session that runs {@code cmdline} (already shell-quoted) in a distro. */
-    static void openWindow(final Distro d, final String guestCwd, final String cmdline) {
+    static void openWindow(Context ictx, Distro d, String guestCwd, String cmdline) {
+        openWindow(ictx, d, guestCwd, cmdline, null);
+    }
+
+    /** Closes every session that belongs to one instance (used when an instance is stopped). */
+    static void closeSessions(final int inst) {
         final MainActivity a = activity;
         if (a == null) return;
         a.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                a.openWindow(d, guestCwd, cmdline);
+                a.closeSessionsOf(inst);
             }
         });
     }
 
     /** Same, for a sandboxed plugin program (see PluginManager.Box). */
-    static void openWindow(final Distro d, final String guestCwd, final String cmdline, final PluginManager.Box box) {
+    static void openWindow(Context ictx, final Distro d, final String guestCwd, final String cmdline, final PluginManager.Box box) {
+        final int inst = Inst.idOf(ictx);
         final MainActivity a = activity;
         if (a == null) return;
         a.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                a.openWindow(d, guestCwd, cmdline, box);
+                a.openWindow(inst, d, guestCwd, cmdline, box);
             }
         });
     }

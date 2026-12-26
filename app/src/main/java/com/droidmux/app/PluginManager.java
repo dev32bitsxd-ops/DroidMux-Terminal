@@ -795,7 +795,7 @@ final class PluginManager {
             if (i > 0) cmd.append(' ');
             cmd.append(shq(args.get(i)));
         }
-        AppBridge.openWindow(s.d, GUEST_DIR + s.name, cmd.toString(), box(c, s.d, s.name, false));
+        AppBridge.openWindow(c, s.d, GUEST_DIR + s.name, cmd.toString(), box(c, s.d, s.name, false));
     }
 
     private static String[] openApp(Context c, String pkg) {
@@ -1377,7 +1377,7 @@ final class PluginManager {
             return;
         }
         con.print(I18n.t("plugin.editing", n, GUEST_DIR + n + "/" + file));
-        AppBridge.openWindow(d, GUEST_DIR + n, "exec ${EDITOR:-vi} " + shq(file));
+        AppBridge.openWindow(ctx, d, GUEST_DIR + n, "exec ${EDITOR:-vi} " + shq(file));
     }
 
     // ------------------------------------------------------------------ export, data, audit

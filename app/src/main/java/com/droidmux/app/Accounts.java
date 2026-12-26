@@ -40,8 +40,12 @@ final class Accounts {
 
     private static final Set<String> ensured = new HashSet<>();
 
-    static synchronized void forget(Distro d) {
-        ensured.remove(d.id);
+    private static String ekey(Context c, Distro d) {
+        return AlpineManager.rootfs(c, d).getAbsolutePath();
+    }
+
+    static synchronized void forget(Context c, Distro d) {
+        ensured.remove(ekey(c, d));
     }
 
     private Accounts() {
@@ -137,7 +141,7 @@ final class Accounts {
 
     /** Makes sure the droidmux account, its home and the sudo helper exist. Cheap after the first call. */
     static synchronized void ensure(Context c, Distro d) {
-        if (!AlpineManager.installed(c, d) || ensured.contains(d.id)) return;
+        if (!AlpineManager.installed(c, d) || ensured.contains(ekey(c, d))) return;
         try {
             File passwd = etc(c, d, "passwd");
             List<String> pw = readLines(passwd);
@@ -164,7 +168,7 @@ final class Accounts {
             if (d == AlpineManager.mainDistro(c)) migrateLegacy(c, home);
             skeleton(home);
             installHelpers(c, d);
-            ensured.add(d.id);
+            ensured.add(ekey(c, d));
         } catch (IOException | RuntimeException e) {
             DLog.e("profile", d.id + ": ensure failed", e);
         }

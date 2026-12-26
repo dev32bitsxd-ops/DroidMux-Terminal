@@ -1274,7 +1274,7 @@ final class WinShell implements VirtualShell {
         Distro d = AlpineManager.prootAvailable(ctx) ? AlpineManager.forCommand(ctx, firstWord(raw)) : null;
         if (d != null && DmCommands.opensInWindow(ctx, firstWord(raw))) {
             p(I18n.t("window.opening", firstWord(raw)));
-            AppBridge.openWindow(d, AlpineManager.guestPath(ctx, d, cwd), WinFs.convertPathsAlpine(raw));
+            AppBridge.openWindow(ctx, d, AlpineManager.guestPath(ctx, d, cwd), WinFs.convertPathsAlpine(raw));
         } else if (d != null) {
             runInLinux(d, raw);
         } else {
