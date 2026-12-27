@@ -8,8 +8,11 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.termux.terminal.TerminalSession;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -18,8 +21,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The tab bar above the terminal: one tab per opened instance. A tab shows only the sessions of its instance.
- * Closing a tab stops the instance's processes but keeps its data; it can be opened again with "+".
+ * The bar above the terminal: on the left a button with the active instance ("Main v"), then one tab per session of
+ * that instance, then "+". The button opens the list of instances; an instance is a whole DroidMux (its own sessions,
+ * Windows, distros, Trash, plugins), so switching it swaps the tabs and the sidebar list.
  */
 final class InstanceTabs {
     private static final int DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert;
@@ -27,15 +31,13 @@ final class InstanceTabs {
     private static final int RED = 0xFFE5534B;
     private static final int GREY = 0xFF777777;
 
-    /** Opened tabs, in order. Static so it survives the activity being recreated. */
-    private static final List<Integer> OPEN = new ArrayList<>(Collections.singletonList(0));
-
     private final MainActivity a;
     private final HorizontalScrollView scroll;
     private final LinearLayout row;
     private Map<Integer, List<Integer>> procs = Collections.emptyMap();
     private boolean busy;
     private boolean polling;
+    private android.app.Dialog listDialog;
 
     private final Runnable poller = new Runnable() {
         @Override
@@ -58,18 +60,6 @@ final class InstanceTabs {
 
     View view() {
         return scroll;
-    }
-
-    static synchronized void opened(int id) {
-        if (!OPEN.contains(id)) OPEN.add(id);
-    }
-
-    private static synchronized List<Integer> openCopy() {
-        return new ArrayList<>(OPEN);
-    }
-
-    private static synchronized void closed(int id) {
-        OPEN.remove(Integer.valueOf(id));
     }
 
     void start() {
@@ -106,70 +96,96 @@ final class InstanceTabs {
         return (int) (v * a.getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    /** Rebuilds the tab views (cheap: a handful of small views). */
+    private int dotColor(int id) {
+        List<Integer> p = procs.get(id);
+        if (p != null && !p.isEmpty()) return GREEN;
+        return Inst.lastCrashed(id) ? RED : GREY;
+    }
+
+    private boolean running(int id) {
+        List<Integer> p = procs.get(id);
+        return p != null && !p.isEmpty();
+    }
+
+    /** Rebuilds the bar (a handful of small views). */
     void refresh() {
         final int active = Inst.active(a);
-        opened(0);
-        opened(active);
+        Inst.Info cur = Inst.find(a, active);
         row.removeAllViews();
-        for (final int id : openCopy()) {
-            final Inst.Info in = Inst.find(a, id);
-            if (in == null) {
-                closed(id);
-                continue;
+
+        // the instance button
+        TextView ib = new TextView(a);
+        ib.setText("\u25CF " + (cur == null ? "Main" : cur.name) + " \u25BE");
+        ib.setTextSize(14);
+        ib.setSingleLine(true);
+        ib.setTextColor(0xFFFFFFFF);
+        ib.setBackgroundColor(0xFF0F3D28);
+        ib.setGravity(Gravity.CENTER_VERTICAL);
+        ib.setPadding(dp(12), 0, dp(12), 0);
+        ib.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showInstances();
             }
-            List<Integer> p = procs.get(id);
-            boolean running = p != null && !p.isEmpty();
+        });
+        // colour only the dot
+        android.text.SpannableString sp = new android.text.SpannableString(ib.getText());
+        sp.setSpan(new android.text.style.ForegroundColorSpan(dotColor(active)), 0, 1, 0);
+        ib.setText(sp);
+        row.addView(ib, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+
+        // one tab per session of this instance
+        final TerminalSession shown = a.currentSession();
+        for (final TerminalSession s : a.sessionsOf(active)) {
             LinearLayout tab = new LinearLayout(a);
             tab.setOrientation(LinearLayout.HORIZONTAL);
             tab.setGravity(Gravity.CENTER_VERTICAL);
-            tab.setMinimumHeight(dp(40));
-            tab.setPadding(dp(10), 0, id == 0 ? dp(10) : dp(2), 0);
-            tab.setBackgroundColor(id == active ? 0xFF2A2A2A : 0xFF161616);
+            tab.setPadding(dp(10), 0, dp(2), 0);
+            tab.setBackgroundColor(s == shown ? 0xFF2A2A2A : 0xFF161616);
 
-            TextView dot = new TextView(a);
-            dot.setText("\u25CF ");
-            dot.setTextSize(11);
-            dot.setTextColor(running ? GREEN : (Inst.lastCrashed(id) ? RED : GREY));
-            tab.addView(dot);
-
+            String label = s.mSessionName == null ? "?" : s.mSessionName;
+            label = label.replaceAll(" \\[\\d+\\]$", "");
+            if (MainActivity.isWindow(s)) label = "\u25A3 " + label;
             TextView name = new TextView(a);
-            name.setText(in.name);
+            name.setText(label);
             name.setTextSize(14);
             name.setSingleLine(true);
-            name.setTextColor(id == active ? 0xFFFFFFFF : 0xFF999999);
+            name.setMaxEms(14);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setTextColor(s == shown ? 0xFFFFFFFF : 0xFF999999);
             tab.addView(name);
 
-            if (id != 0) {
-                TextView x = new TextView(a);
-                x.setText("\u2715");
-                x.setTextSize(14);
-                x.setTextColor(0xFF888888);
-                x.setGravity(Gravity.CENTER);
-                x.setPadding(dp(10), 0, dp(10), 0);
-                x.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        closeTab(in);
-                    }
-                });
-                tab.addView(x, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
-            }
+            TextView x = new TextView(a);
+            x.setText("\u2715");
+            x.setTextSize(14);
+            x.setTextColor(0xFF888888);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(dp(10), 0, dp(10), 0);
+            x.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    DLog.i("session", "close " + s.mSessionName + " from the tab bar");
+                    s.finishIfRunning();
+                }
+            });
+            tab.addView(x, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    a.selectInstance(id);
+                    a.switchTo(s);
                 }
             });
             tab.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View v) {
-                    menu(in);
+                    a.sessionMenu(s);
                     return true;
                 }
             });
-            row.addView(tab);
+            row.addView(tab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         }
+
         TextView plus = new TextView(a);
         plus.setText("+");
         plus.setTextSize(20);
@@ -179,7 +195,7 @@ final class InstanceTabs {
         plus.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                addMenu();
+                a.newSessionFromDefault();
             }
         });
         row.addView(plus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
@@ -189,46 +205,98 @@ final class InstanceTabs {
         Toast.makeText(a, s, Toast.LENGTH_LONG).show();
     }
 
-    // ------------------------------------------------------------------ the + button
+    // ------------------------------------------------------------------ the instance list
 
-    private void addMenu() {
-        final List<Inst.Info> closedOnes = new ArrayList<>();
-        List<Integer> open = openCopy();
-        for (Inst.Info i : Inst.list(a)) if (!open.contains(i.id)) closedOnes.add(i);
-        final List<String> rows = new ArrayList<>();
-        rows.add(I18n.t("tab.add_new"));
-        for (Inst.Info i : closedOnes) rows.add(i.id + "  " + i.name);
-        rows.add(I18n.t("tab.add_deleted"));
-        new AlertDialog.Builder(a, DIALOG_THEME)
-                .setTitle(I18n.t("tab.add_title"))
-                .setItems(rows.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        if (w == 0) {
-                            askName(I18n.t("tab.name_title"), "", new Named() {
-                                @Override
-                                public void name(String n) {
-                                    try {
-                                        int id = Inst.create(a, n.isEmpty() ? null : n);
-                                        DLog.i("instance-audit", "create " + id + " from the tab bar");
-                                        opened(id);
-                                        a.selectInstance(id);
-                                    } catch (IOException e) {
-                                        toast(String.valueOf(e.getMessage()));
-                                    }
-                                }
-                            });
-                        } else if (w == rows.size() - 1) {
-                            deletedMenu();
-                        } else {
-                            Inst.Info i = closedOnes.get(w - 1);
-                            opened(i.id);
-                            a.selectInstance(i.id);
-                        }
-                    }
-                })
-                .setNegativeButton(I18n.t("common.cancel"), null)
+    private TextView row(String text, int bg) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setTextColor(0xFFFFFFFF);
+        t.setBackgroundColor(bg);
+        t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        return t;
+    }
+
+    private void showInstances() {
+        final int active = Inst.active(a);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView hint = new TextView(a);
+        hint.setText(I18n.t("tab.inst_hint"));
+        hint.setTextSize(12);
+        hint.setTextColor(0xFFAAAAAA);
+        hint.setPadding(dp(16), dp(4), dp(16), dp(8));
+        box.addView(hint);
+        for (final Inst.Info in : Inst.list(a)) {
+            String state = running(in.id) ? I18n.t("inst.state_running", procs.get(in.id).size()) : I18n.t("inst.state_stopped");
+            TextView t = row("\u25CF " + in.id + "  " + in.name + "  (" + state + ")", in.id == active ? 0xFF2A2A2A : 0x00000000);
+            android.text.SpannableString sp = new android.text.SpannableString(t.getText());
+            sp.setSpan(new android.text.style.ForegroundColorSpan(dotColor(in.id)), 0, 1, 0);
+            t.setText(sp);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    close();
+                    a.selectInstance(in.id);
+                }
+            });
+            t.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    close();
+                    menu(in);
+                    return true;
+                }
+            });
+            box.addView(t);
+        }
+        TextView add = row("+  " + I18n.t("tab.add_new"), 0x00000000);
+        add.setTextColor(GREEN);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                close();
+                newInstance();
+            }
+        });
+        box.addView(add);
+        TextView del = row(I18n.t("tab.add_deleted"), 0x00000000);
+        del.setTextColor(0xFFAAAAAA);
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                close();
+                deletedMenu();
+            }
+        });
+        box.addView(del);
+        ScrollView sv = new ScrollView(a);
+        sv.addView(box);
+        listDialog = new AlertDialog.Builder(a, DIALOG_THEME)
+                .setTitle(I18n.t("tab.inst_title"))
+                .setView(sv)
+                .setNegativeButton(I18n.t("common.close"), null)
                 .show();
+    }
+
+    private void close() {
+        if (listDialog != null) listDialog.dismiss();
+        listDialog = null;
+    }
+
+    private void newInstance() {
+        askName(I18n.t("tab.name_title"), "", new Named() {
+            @Override
+            public void name(String n) {
+                try {
+                    int id = Inst.create(a, n.isEmpty() ? null : n);
+                    DLog.i("instance-audit", "create " + id + " from the tab bar");
+                    a.selectInstance(id);
+                } catch (IOException e) {
+                    toast(String.valueOf(e.getMessage()));
+                }
+            }
+        });
     }
 
     private void deletedMenu() {
@@ -249,7 +317,6 @@ final class InstanceTabs {
                             int id = Inst.restore(a, g);
                             DLog.i("instance-audit", "undelete " + id + " from the tab bar");
                             toast(I18n.t("tab.restored", g.name, id));
-                            opened(id);
                             a.selectInstance(id);
                         } catch (IOException e) {
                             toast(String.valueOf(e.getMessage()));
@@ -286,10 +353,10 @@ final class InstanceTabs {
                                 toast(I18n.t("tab.clone_hint", in.id));
                                 break;
                             case 3:
-                                confirm(I18n.t("tab.stop_ask", in.id, in.name), in, false, false);
+                                confirm(I18n.t("tab.stop_ask", in.id, in.name), in, false);
                                 break;
                             case 4:
-                                confirm(I18n.t("tab.kill_ask", in.id, in.name), in, true, false);
+                                confirm(I18n.t("tab.kill_ask", in.id, in.name), in, true);
                                 break;
                             default:
                                 delete(in);
@@ -348,13 +415,14 @@ final class InstanceTabs {
                 final long size = Inst.size(Inst.rootOf(a, in.id));
                 final List<String> d = InstanceManager.distrosOf(a, in.id);
                 final String state = InstanceManager.stateOf(a, in.id, Inst.processes(a));
+                final String nit = Inst.nit(a, in.id);
                 a.runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
                         new AlertDialog.Builder(a, DIALOG_THEME)
                                 .setTitle(in.id + "  " + in.name)
                                 .setMessage(I18n.t("tab.info", "files/Apps/" + in.id, Inst.human(size),
-                                        d.isEmpty() ? "-" : d.toString(), state))
+                                        d.isEmpty() ? "-" : d.toString(), state, nit))
                                 .setPositiveButton(I18n.t("common.ok"), null)
                                 .show();
                     }
@@ -363,33 +431,22 @@ final class InstanceTabs {
         }, "tab-info").start();
     }
 
-    private void confirm(String msg, final Inst.Info in, final boolean hard, final boolean closeTab) {
+    private void confirm(String msg, final Inst.Info in, final boolean hard) {
         new AlertDialog.Builder(a, DIALOG_THEME)
                 .setMessage(msg)
                 .setPositiveButton(I18n.t("common.ok"), new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
-                        stopInstance(in, hard, closeTab);
+                        stopInstance(in, hard);
                     }
                 })
                 .setNegativeButton(I18n.t("common.cancel"), null)
                 .show();
     }
 
-    /** Stops an instance's processes and sessions (data stays). The user is moved to another tab first. */
-    private void stopInstance(final Inst.Info in, final boolean hard, final boolean closeTab) {
-        if (in.id == Inst.active(a)) {
-            List<Integer> open = openCopy();
-            int next = 0;
-            int at = open.indexOf(in.id);
-            for (int k = at - 1; k >= 0; k--) {
-                if (open.get(k) != in.id) {
-                    next = open.get(k);
-                    break;
-                }
-            }
-            if (closeTab || next != in.id) a.selectInstance(next);
-        }
+    /** Stops an instance's processes and sessions (its data stays). Leaving it first when it is the one on screen. */
+    private void stopInstance(final Inst.Info in, final boolean hard) {
+        if (in.id == Inst.active(a) && in.id != 0) a.selectInstance(0);
         DLog.i("instance-audit", (hard ? "kill " : "stop ") + in.id + " from the tab bar");
         new Thread(new Runnable() {
             @Override
@@ -398,26 +455,12 @@ final class InstanceTabs {
                 a.runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (closeTab) closed(in.id);
                         poll();
                         refresh();
                     }
                 });
             }
         }, "tab-stop").start();
-    }
-
-    private void closeTab(final Inst.Info in) {
-        if (in.id == 0) return;
-        List<Integer> p = procs.get(in.id);
-        boolean busyNow = (p != null && !p.isEmpty()) || a.hasSessions(in.id);
-        if (!busyNow) {
-            closed(in.id);
-            if (in.id == Inst.active(a)) a.selectInstance(0);
-            refresh();
-            return;
-        }
-        confirm(I18n.t("tab.close_ask", in.id, in.name), in, false, true);
     }
 
     private void delete(final Inst.Info in) {
@@ -442,7 +485,6 @@ final class InstanceTabs {
                         try {
                             Inst.remove(a, in.id);
                             DLog.i("instance-audit", "delete " + in.id + " " + in.name + " from the tab bar");
-                            closed(in.id);
                             a.selectInstance(0);
                             toast(I18n.t("inst.deleted", in.id, in.name));
                         } catch (IOException e) {

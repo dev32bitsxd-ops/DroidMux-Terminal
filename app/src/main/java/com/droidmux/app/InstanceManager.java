@@ -50,6 +50,40 @@ final class InstanceManager {
         return i;
     }
 
+    /** droidmux-intanceinfo [number|name] [--verify] */
+    static void infoCommand(Context ctx, DmCommands.Console con, List<String> argsIn) {
+        List<String> args = new ArrayList<>(argsIn);
+        boolean verify = args.remove("--verify");
+        if (args.remove("--help") || args.remove("-h")) {
+            con.print(I18n.t("inst.i_help"));
+            return;
+        }
+        Inst.Info i;
+        if (args.isEmpty()) {
+            i = Inst.find(ctx, Inst.idOf(ctx));
+            if (i == null) {
+                con.print(I18n.t("inst.unknown", String.valueOf(Inst.idOf(ctx))));
+                return;
+            }
+        } else {
+            i = Inst.parse(ctx, join(args));
+            if (i == null) {
+                con.print(I18n.t("inst.unknown", join(args)));
+                return;
+            }
+        }
+        List<String> names = AppBridge.sessionNames(i.id);
+        StringBuilder sb = new StringBuilder();
+        for (String n : names) sb.append(sb.length() > 0 ? ", " : "").append(n);
+        con.print(I18n.t("inst.i_title"));
+        con.print("Name     : " + i.name);
+        con.print("Number   : " + i.id);
+        con.print("Sessions : " + (sb.length() == 0 ? "-" : sb.toString()));
+        con.print("Location : files/Apps/" + i.id);
+        con.print("NIT      : " + Inst.nit(ctx, i.id));
+        if (verify) con.print(I18n.t("inst.i_verify", Inst.checkNit(ctx, i.id)));
+    }
+
     static void command(Context ctx, DmCommands.Console con, List<String> argsIn) {
         List<String> args = new ArrayList<>(argsIn);
         String sub = args.isEmpty() ? "help" : args.remove(0).toLowerCase(Locale.ROOT);
@@ -311,6 +345,7 @@ final class InstanceManager {
             con.print(I18n.t("inst.clone_failed", r.timedOut ? "timeout" : r.output.trim()));
             return;
         }
+        Inst.resetNit(ctx, id); // the copy is a different instance
         Inst.Info n = Inst.find(ctx, id);
         DLog.i("instance-audit", "clone " + src.id + " -> " + id);
         con.print(I18n.t("inst.cloned", src.id, id, n == null ? "" : n.name, id));

@@ -66,6 +66,23 @@ public final class MainActivity extends Activity {
     private static final Map<Integer, TerminalSession> LAST_OF = new HashMap<>();
     private InstanceTabs tabs;
 
+    TerminalSession currentSession() {
+        return current;
+    }
+
+    /** The open sessions of one instance, in the order they were opened. */
+    List<TerminalSession> sessionsOf(int inst) {
+        List<TerminalSession> out = new ArrayList<>();
+        for (TerminalSession t : SESSIONS) if (instOf(t) == inst) out.add(t);
+        return out;
+    }
+
+    List<String> sessionNamesOf(int inst) {
+        List<String> out = new ArrayList<>();
+        for (TerminalSession t : sessionsOf(inst)) out.add(t.mSessionName);
+        return out;
+    }
+
     boolean hasSessions(int inst) {
         for (TerminalSession t : SESSIONS) if (instOf(t) == inst) return true;
         return false;
@@ -78,7 +95,6 @@ public final class MainActivity extends Activity {
             pick = null;
             for (TerminalSession t : SESSIONS) if (instOf(t) == n) pick = t;
         }
-        InstanceTabs.opened(n);
         if (pick != null) {
             switchTo(pick);
         } else {
@@ -321,7 +337,7 @@ public final class MainActivity extends Activity {
         return box;
     }
 
-    private static boolean isWindow(TerminalSession s) {
+    static boolean isWindow(TerminalSession s) {
         return s != null && s.mSessionName != null && s.mSessionName.startsWith("Window ");
     }
 
@@ -510,7 +526,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void sessionMenu(final TerminalSession s) {
+    void sessionMenu(final TerminalSession s) {
         new AlertDialog.Builder(this, DIALOG_THEME)
                 .setTitle(s.mSessionName)
                 .setItems(new String[]{I18n.t("side.close_session")}, (d, w) -> {
@@ -534,7 +550,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ sessions
 
-    private void newSessionFromDefault() {
+    void newSessionFromDefault() {
         String d = prefs.defaultShell();
         if (d.equals(Prefs.ASK)) pickShell();
         else if ((kindDistro(d) != null && !distroReady(kindDistro(d))) || (d.equals(Prefs.API) && !apiReady())) {
@@ -705,12 +721,11 @@ public final class MainActivity extends Activity {
         switchTo(s);
     }
 
-    private void switchTo(TerminalSession s) {
+    void switchTo(TerminalSession s) {
         current = s;
         int in = instOf(s);
         LAST_OF.put(in, s);
         Inst.setActive(this, in);
-        InstanceTabs.opened(in);
         boolean win = isWindow(s);
         windowRow.setVisibility(win ? View.VISIBLE : View.GONE);
         terminal.setTextSize(win ? (int) (prefs.windowFont() * getResources().getDisplayMetrics().density) : fontPx());

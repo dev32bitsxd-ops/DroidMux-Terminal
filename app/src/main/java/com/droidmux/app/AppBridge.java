@@ -4,6 +4,8 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +55,27 @@ final class AppBridge {
     /** Opens a Window session that runs {@code cmdline} (already shell-quoted) in a distro. */
     static void openWindow(Context ictx, Distro d, String guestCwd, String cmdline) {
         openWindow(ictx, d, guestCwd, cmdline, null);
+    }
+
+    /** Names of the open sessions of one instance (read on the UI thread; "-" entries are never returned). */
+    static List<String> sessionNames(final int inst) {
+        final MainActivity a = activity;
+        final List<String> out = new java.util.concurrent.CopyOnWriteArrayList<>();
+        if (a == null) return new ArrayList<>(out);
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                out.addAll(a.sessionNamesOf(inst));
+                done.countDown();
+            }
+        });
+        try {
+            done.await(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return new ArrayList<>(out);
     }
 
     /** Closes every session that belongs to one instance (used when an instance is stopped). */

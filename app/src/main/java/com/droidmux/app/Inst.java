@@ -294,9 +294,11 @@ final class Inst {
             o.put("id", id);
             o.put("name", nm);
             o.put("created", System.currentTimeMillis());
+            o.put("nit", newNitValue());
             l.put(o);
             m.put("next", id + 1);
             saveMeta(c, m);
+            nit(c, id); // writes the same NIT into the instance folder
             return id;
         } catch (JSONException e) {
             throw new IOException(e);
@@ -327,6 +329,126 @@ final class Inst {
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    // ------------------------------------------------------------------ NIT (identity number)
+
+    static final int NIT_LEN = 55;
+    private static final String NIT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+    private static String newNitValue() {
+        java.security.SecureRandom r = new java.security.SecureRandom();
+        StringBuilder b = new StringBuilder(NIT_LEN);
+        for (int i = 0; i < NIT_LEN; i++) b.append(NIT_CHARS.charAt(r.nextInt(NIT_CHARS.length())));
+        return b.toString();
+    }
+
+    private static boolean validNit(String s) {
+        if (s == null || s.length() != NIT_LEN) return false;
+        for (int i = 0; i < s.length(); i++) if (NIT_CHARS.indexOf(s.charAt(i)) < 0) return false;
+        return true;
+    }
+
+    private static File nitFile(Context c, int id) {
+        return new File(rootOf(c, id), ".nit");
+    }
+
+    private static String fileNit(Context c, int id) {
+        File f = nitFile(c, id);
+        if (!f.isFile()) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[128];
+            int n = in.read(b);
+            String s = n <= 0 ? "" : new String(b, 0, n, StandardCharsets.UTF_8).trim();
+            return validNit(s) ? s : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** The NIT written in the list of instances, or null. */
+    static synchronized String metaNit(Context c, int id) {
+        try {
+            JSONArray l = meta(c).getJSONArray("list");
+            for (int k = 0; k < l.length(); k++) {
+                JSONObject o = l.getJSONObject(k);
+                if (o.optInt("id") == id) {
+                    String s = o.optString("nit", "");
+                    return validNit(s) ? s : null;
+                }
+            }
+        } catch (JSONException ignored) {
+            // no NIT in the list
+        }
+        return null;
+    }
+
+    private static void setMetaNit(Context c, int id, String nit) throws IOException {
+        try {
+            JSONObject m = meta(c);
+            JSONArray l = m.getJSONArray("list");
+            boolean found = false;
+            for (int k = 0; k < l.length(); k++) {
+                JSONObject o = l.getJSONObject(k);
+                if (o.optInt("id") == id) {
+                    o.put("nit", nit);
+                    found = true;
+                }
+            }
+            if (!found && id == 0) { // the implicit entry of instance 0
+                JSONObject o = new JSONObject();
+                o.put("id", 0);
+                o.put("name", "Main");
+                o.put("created", System.currentTimeMillis());
+                o.put("nit", nit);
+                l.put(o);
+            }
+            saveMeta(c, m);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /**
+     * The identity number of an instance: 55 letters and digits, made once and never changed. It lives in the
+     * instance folder and in the list; if one of them is lost it is restored from the other.
+     */
+    static synchronized String nit(Context c, int id) {
+        String f = fileNit(c, id);
+        String m = metaNit(c, id);
+        String v = f != null ? f : m;
+        try {
+            if (v == null) v = newNitValue();
+            if (f == null) {
+                File dir = rootOf(c, id);
+                dir.mkdirs();
+                writeText(nitFile(c, id), v + "\n");
+            }
+            if (m == null) setMetaNit(c, id, v);
+        } catch (IOException e) {
+            DLog.e("instance", "cannot save the NIT of " + id, e);
+        }
+        return v;
+    }
+
+    /** A new NIT for a copy (a clone is a different instance, so it must not share the NIT of its source). */
+    static synchronized String resetNit(Context c, int id) throws IOException {
+        String v = newNitValue();
+        writeText(nitFile(c, id), v + "\n");
+        setMetaNit(c, id, v);
+        return v;
+    }
+
+    /** "ok", or what is wrong: the folder and the list disagree, or one of them has no NIT. */
+    static synchronized String checkNit(Context c, int id) {
+        File root = rootOf(c, id);
+        if (!root.isDirectory()) return "folder missing";
+        String f = fileNit(c, id);
+        String m = metaNit(c, id);
+        if (f == null && m == null) return "no NIT yet (it is made the first time it is shown)";
+        if (f == null) return "missing in the folder (the list has it)";
+        if (m == null) return "missing in the list (the folder has it)";
+        return f.equals(m) ? "ok" : "MISMATCH between the folder and the list";
     }
 
     /** Takes the instance out of the list and moves its folder to Apps/.deleted (it can be brought back). */

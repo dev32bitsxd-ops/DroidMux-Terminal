@@ -475,6 +475,12 @@ final class I18n {
                 + "Levels: 1 Standar (own folders + C:\\DroidMux), 2 Layanan (+ notifications, keep-alive, Windows, autostart),\n"
                 + "3 Aplikasi (+ open apps, clipboard, read settings; each asks you). Plugins never get Shizuku or ADB.\n"
                 + "Add --distro <id> to use another distro.");
+        e("inst.i_title", "Information Instance");
+        e("inst.i_verify", "Verify   : %s");
+        e("inst.i_help", "droidmux-intanceinfo [number|name] [--verify]\n  shows name, number, open sessions, location and the NIT (55-character identity number) of an instance.\n  Without a number it shows the instance you are in. --verify checks that the NIT in the folder and in the list agree.");
+        e("tab.inst_title", "Instances");
+        e("tab.inst_hint", "Tap to open. Hold for more.");
+        e("tab.new_session", "New session");
         e("tab.add_title", "Instances");
         e("tab.add_new", "New instance...");
         e("tab.add_deleted", "Deleted instances...");
@@ -494,7 +500,7 @@ final class I18n {
         e("tab.delete_msg", "It is moved to a recoverable folder (+ > Deleted instances brings it back). Type its name to confirm: %s");
         e("tab.deleted_empty", "No deleted instances.");
         e("tab.restored", "Instance %s restored as number %s.");
-        e("tab.info", "Folder: %s\nSize: %s\nDistros: %s\nState: %s");
+        e("tab.info", "Folder: %s\nSize: %s\nDistros: %s\nState: %s\nNIT: %s");
         e("plugin.store_header", "Plugin store (private copies: shared by all instances, or only for this instance):");
         e("plugin.store_row", "  %s  %s  [%s]  level %s");
         e("plugin.store_none", "The store is empty. Installing a plugin puts a copy here.");
@@ -687,6 +693,7 @@ final class I18n {
                 + "  droidmux-apk [setup|new|build|clean|list]   build simple Android apps on the phone\n"
                 + "  droidmux-compiler [list|install|remove|build]   compilers and build tools inside Linux\n"
                 + "  droidmux-plugin [sample|install|list|run|level|...]   plugins with 3 access levels (Standar, Layanan, Aplikasi)\n"
+                + "  droidmux-intanceinfo [n] [--verify]   name, number, sessions, location and NIT of an instance\n"
                 + "  droidmux-instance [list|create|use|start|stop|clone|delete|...]   separate instances (files/Apps/N)\n"
                 + "  droidmux-boot [list|add|enable|run|log|safe|...]   autostart scripts and services from /boot\n"
                 + "  droidmux-flash [list|write|windows|verify|restore]   write disk images / Windows installers to USB drives (OTG)\n"

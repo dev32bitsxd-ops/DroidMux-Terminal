@@ -55,6 +55,8 @@ final class DmCommands {
             case "droidmux-apk":
             case "droidmux-boot":
             case "droidmux-instance":
+            case "droidmux-intanceinfo":
+            case "droidmux-instanceinfo":
             case "droidmux-plugin":
             case "start":
             case "run":
@@ -66,7 +68,7 @@ final class DmCommands {
     }
 
     static final String[] NAMES = {"droidmux", "droidmux-setup-components", "droidmux-setup-lang",
-            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "droidmux-compiler", "droidmux-apk", "droidmux-boot", "droidmux-instance", "droidmux-plugin", "start", "run", "winget"};
+            "droidmux-change-lang", "droidmux-setup-api", "droidmux-undo", "droidmux-keepalive", "droidmux-thermal", "droidmux-profile", "droidmux-distro", "droidmux-window", "droidmux-flash", "droidmux-compiler", "droidmux-apk", "droidmux-boot", "droidmux-instance", "droidmux-intanceinfo", "droidmux-instanceinfo", "droidmux-plugin", "start", "run", "winget"};
 
     static void run(Context ctx, Console con, String name, List<String> args) {
         try {
@@ -118,6 +120,10 @@ final class DmCommands {
                     break;
                 case "droidmux-instance":
                     InstanceManager.command(ctx, con, args);
+                    break;
+                case "droidmux-intanceinfo":
+                case "droidmux-instanceinfo":
+                    InstanceManager.infoCommand(ctx, con, args);
                     break;
                 case "droidmux-plugin":
                     PluginManager.command(ctx, con, args);
