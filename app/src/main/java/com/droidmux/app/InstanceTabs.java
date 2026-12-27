@@ -297,8 +297,13 @@ final class InstanceTabs {
         g.setCornerRadius(dp(14));
         g.setStroke(dp(1), 0xFF3A3A3A);
         c.setBackground(g);
-        c.addView(label("+", 40, GREEN));
-        c.addView(label(I18n.t("tab.add_new"), 13, GREEN));
+        c.setPadding(dp(8), dp(8), dp(8), dp(8));
+        TextView plus = label("+", 44, GREEN);
+        plus.setGravity(Gravity.CENTER);
+        c.addView(plus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView cap = label(I18n.t("tab.add_new"), 13, GREEN);
+        cap.setGravity(Gravity.CENTER);
+        c.addView(cap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         c.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
