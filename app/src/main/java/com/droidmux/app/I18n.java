@@ -479,7 +479,8 @@ final class I18n {
         e("inst.i_verify", "Verify   : %s");
         e("inst.i_help", "droidmux-intanceinfo [number|name] [--verify]\n  shows name, number, open sessions, location and the NIT (55-character identity number) of an instance.\n  Without a number it shows the instance you are in. --verify checks that the NIT in the folder and in the list agree.");
         e("tab.inst_title", "Instances");
-        e("tab.inst_hint", "Tap to open. Hold for more.");
+        e("tab.sessions", "sessions");
+        e("tab.inst_hint", "Tap a window to open it. Hold for more (rename, kill, delete). \u2715 stops it.");
         e("tab.new_session", "New session");
         e("tab.add_title", "Instances");
         e("tab.add_new", "New instance...");

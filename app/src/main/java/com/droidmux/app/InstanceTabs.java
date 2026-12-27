@@ -207,61 +207,157 @@ final class InstanceTabs {
 
     // ------------------------------------------------------------------ the instance list
 
-    private TextView row(String text, int bg) {
+    private TextView label(String text, int size, int color) {
         TextView t = new TextView(a);
         t.setText(text);
-        t.setTextSize(16);
-        t.setTextColor(0xFFFFFFFF);
-        t.setBackgroundColor(bg);
-        t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        t.setTextSize(size);
+        t.setTextColor(color);
         return t;
     }
 
-    void showInstances() {
-        final int active = Inst.active(a);
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        TextView hint = new TextView(a);
-        hint.setText(I18n.t("tab.inst_hint"));
-        hint.setTextSize(12);
-        hint.setTextColor(0xFFAAAAAA);
-        hint.setPadding(dp(16), dp(4), dp(16), dp(8));
-        box.addView(hint);
-        for (final Inst.Info in : Inst.list(a)) {
-            String state = running(in.id) ? I18n.t("inst.state_running", procs.get(in.id).size()) : I18n.t("inst.state_stopped");
-            TextView t = row("\u25CF " + in.id + "  " + in.name + "  (" + state + ")", in.id == active ? 0xFF2A2A2A : 0x00000000);
-            android.text.SpannableString sp = new android.text.SpannableString(t.getText());
-            sp.setSpan(new android.text.style.ForegroundColorSpan(dotColor(in.id)), 0, 1, 0);
-            t.setText(sp);
-            t.setOnClickListener(new View.OnClickListener() {
+    /** One window card: name, state, a peek at the terminal, and the distros. Tap = open, hold = menu, x = stop. */
+    private View card(final Inst.Info in, final int active) {
+        final int sessions = a.sessionsOf(in.id).size();
+        final boolean on = running(in.id);
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFF1B1B1B);
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(in.id == active ? 3 : 1), in.id == active ? GREEN : 0xFF3A3A3A);
+        c.setBackground(g);
+        c.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dot = label("\u25CF ", 12, dotColor(in.id));
+        head.addView(dot);
+        TextView name = label(in.name, 16, 0xFFFFFFFF);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (on || sessions > 0) {
+            TextView x = label("\u2715", 16, 0xFFBBBBBB);
+            x.setPadding(dp(10), dp(4), dp(4), dp(4));
+            x.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     close();
-                    a.selectInstance(in.id);
+                    confirm(I18n.t("tab.stop_ask", in.id, in.name), in, false);
                 }
             });
-            t.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override
-                public boolean onLongClick(View v) {
-                    close();
-                    menu(in);
-                    return true;
-                }
-            });
-            box.addView(t);
+            head.addView(x);
         }
-        TextView add = row("+  " + I18n.t("tab.add_new"), 0x00000000);
-        add.setTextColor(GREEN);
-        add.setOnClickListener(new View.OnClickListener() {
+        c.addView(head);
+
+        String state = on ? I18n.t("inst.state_running", procs.get(in.id).size()) : I18n.t("inst.state_stopped");
+        c.addView(label("#" + in.id + "  \u00B7  " + sessions + " " + I18n.t("tab.sessions") + "  \u00B7  " + state, 11, 0xFF9A9A9A));
+
+        TextView peek = label(a.previewOf(in.id), 9, 0xFF8FBF8F);
+        peek.setTypeface(android.graphics.Typeface.MONOSPACE);
+        peek.setMaxLines(6);
+        peek.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        peek.setBackgroundColor(0xFF0C0C0C);
+        peek.setPadding(dp(6), dp(4), dp(6), dp(4));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        pl.setMargins(0, dp(6), 0, dp(6));
+        c.addView(peek, pl);
+
+        List<String> d = InstanceManager.distrosOf(a, in.id);
+        TextView foot = label(d.isEmpty() ? "-" : d.toString(), 11, 0xFF777777);
+        foot.setSingleLine(true);
+        foot.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.addView(foot);
+
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                close();
+                a.selectInstance(in.id);
+            }
+        });
+        c.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                close();
+                menu(in);
+                return true;
+            }
+        });
+        return c;
+    }
+
+    private View plusCard() {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFF121212);
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(1), 0xFF3A3A3A);
+        c.setBackground(g);
+        c.addView(label("+", 40, GREEN));
+        c.addView(label(I18n.t("tab.add_new"), 13, GREEN));
+        c.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 close();
                 newInstance();
             }
         });
-        box.addView(add);
-        TextView del = row(I18n.t("tab.add_deleted"), 0x00000000);
-        del.setTextColor(0xFFAAAAAA);
+        return c;
+    }
+
+    /** Full-screen window switcher: one card per instance, like the tab switcher of a browser. */
+    void showInstances() {
+        close();
+        final int active = Inst.active(a);
+        final android.app.Dialog dlg = new android.app.Dialog(a, android.R.style.Theme_Material_NoActionBar);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF0C0C0C);
+
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(16), dp(12), dp(8), dp(8));
+        top.addView(label(I18n.t("tab.inst_title"), 20, 0xFFFFFFFF), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView closeBtn = label("\u2715", 22, 0xFFFFFFFF);
+        closeBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                close();
+            }
+        });
+        top.addView(closeBtn);
+        root.addView(top);
+
+        LinearLayout grid = new LinearLayout(a);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(6), 0, dp(6), dp(6));
+        List<View> cards = new ArrayList<>();
+        for (Inst.Info in : Inst.list(a)) cards.add(card(in, active));
+        cards.add(plusCard());
+        for (int k = 0; k < cards.size(); k += 2) {
+            LinearLayout r = new LinearLayout(a);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (int m = 0; m < 2; m++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(190), 1f);
+                lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+                if (k + m < cards.size()) r.addView(cards.get(k + m), lp);
+                else r.addView(new View(a), lp);
+            }
+            grid.addView(r);
+        }
+        ScrollView sv = new ScrollView(a);
+        sv.addView(grid);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView del = label(I18n.t("tab.add_deleted"), 14, 0xFFAAAAAA);
+        del.setGravity(Gravity.CENTER);
+        del.setPadding(dp(16), dp(14), dp(16), dp(14));
         del.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -269,14 +365,14 @@ final class InstanceTabs {
                 deletedMenu();
             }
         });
-        box.addView(del);
-        ScrollView sv = new ScrollView(a);
-        sv.addView(box);
-        listDialog = new AlertDialog.Builder(a, DIALOG_THEME)
-                .setTitle(I18n.t("tab.inst_title"))
-                .setView(sv)
-                .setNegativeButton(I18n.t("common.close"), null)
-                .show();
+        root.addView(del);
+        root.addView(label(I18n.t("tab.inst_hint"), 11, 0xFF666666), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ((LinearLayout.LayoutParams) root.getChildAt(root.getChildCount() - 1).getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+        root.getChildAt(root.getChildCount() - 1).setPadding(0, 0, 0, dp(10));
+
+        dlg.setContentView(root);
+        listDialog = dlg;
+        dlg.show();
     }
 
     private void close() {

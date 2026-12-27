@@ -83,6 +83,30 @@ public final class MainActivity extends Activity {
         return out;
     }
 
+    /** The last few lines of the terminal an instance showed last (for its card in the window switcher). */
+    String previewOf(int inst) {
+        TerminalSession s = LAST_OF.get(inst);
+        if (s == null || !SESSIONS.contains(s)) {
+            List<TerminalSession> l = sessionsOf(inst);
+            s = l.isEmpty() ? null : l.get(l.size() - 1);
+        }
+        if (s == null || s.getEmulator() == null) return "";
+        try {
+            String[] lines = s.getEmulator().getScreen().getTranscriptText().split("\n");
+            List<String> keep = new ArrayList<>();
+            for (int i = lines.length - 1; i >= 0 && keep.size() < 6; i--) {
+                String t = lines[i].replaceAll("\\s+$", "");
+                if (t.isEmpty() && keep.isEmpty()) continue;
+                keep.add(0, t.length() > 44 ? t.substring(0, 44) : t);
+            }
+            StringBuilder b = new StringBuilder();
+            for (String t : keep) b.append(b.length() > 0 ? "\n" : "").append(t);
+            return b.toString();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     boolean hasSessions(int inst) {
         for (TerminalSession t : SESSIONS) if (instOf(t) == inst) return true;
         return false;
