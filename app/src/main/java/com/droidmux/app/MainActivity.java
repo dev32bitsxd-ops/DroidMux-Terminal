@@ -480,7 +480,7 @@ public final class MainActivity extends Activity {
 
         side.addView(sideItem(I18n.t("side.instances") + instTag(Inst.active(this)), v -> {
             drawer.closeDrawers();
-            showInstances();
+            tabs.showInstances();
         }));
         side.addView(sideItem(I18n.t("side.trash"), v -> {
             drawer.closeDrawers();
@@ -583,25 +583,6 @@ public final class MainActivity extends Activity {
         return AlpineManager.installed(ic, d) && AlpineManager.prootAvailable(ic);
     }
 
-    /** Lists the instances; picking one makes it the place where new sessions open. */
-    private void showInstances() {
-        final List<Inst.Info> all = Inst.list(this);
-        final int act = Inst.active(this);
-        String[] rows = new String[all.size()];
-        for (int i = 0; i < rows.length; i++) {
-            Inst.Info in = all.get(i);
-            List<Integer> p = Inst.pids(this, in.id);
-            rows[i] = (in.id == act ? "\u25B6 " : "   ") + in.id + "  " + in.name + "  ("
-                    + (p.isEmpty() ? I18n.t("inst.state_stopped") : I18n.t("inst.state_running", p.size())) + ")";
-        }
-        new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle(I18n.t("side.instances"))
-                .setItems(rows, (d, w) -> {
-                    selectInstance(all.get(w).id);
-                })
-                .setPositiveButton(I18n.t("common.close"), null)
-                .show();
-    }
 
     /** Session kinds for Linux are the distro id ("debian") or "root:" + id for a root-named session. */
     private static Distro kindDistro(String kind) {

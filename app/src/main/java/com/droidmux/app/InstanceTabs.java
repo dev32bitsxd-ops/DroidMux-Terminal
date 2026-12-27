@@ -217,7 +217,7 @@ final class InstanceTabs {
         return t;
     }
 
-    private void showInstances() {
+    void showInstances() {
         final int active = Inst.active(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
