@@ -752,6 +752,7 @@ final class AlpineManager {
                 }
             }
             write(new File(r, "etc/profile.d/droidmux.sh"), sh.toString());
+            CliBridge.install(c, d);
             write(new File(r, "etc/hostname"), h + "\n");
             write(new File(r, "etc/hosts"), "127.0.0.1 localhost " + h + "\n::1 localhost " + h + "\n");
         } catch (IOException | RuntimeException e) {

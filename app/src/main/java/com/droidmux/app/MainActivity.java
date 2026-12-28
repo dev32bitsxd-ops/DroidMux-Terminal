@@ -177,6 +177,7 @@ public final class MainActivity extends Activity {
         I18n.init(this);
         if (new Prefs(this).keepAlive()) KeepAliveService.start(this);
         WindowBroker.start(this);
+        CliBridge.start(this);
         BootManager.onAppStart(Inst.of(this, 0));
         AppBridge.activity = this;
         DLog.i("app", "onCreate " + BuildConfig.VERSION_NAME + ", sessions kept=" + SESSIONS.size());

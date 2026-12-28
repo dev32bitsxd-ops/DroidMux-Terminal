@@ -404,6 +404,12 @@ final class PluginManager {
         b.add(view.getAbsolutePath() + ":/boot");
         b.add(pluginDir(c, d, name).getAbsolutePath() + ":" + GUEST_DIR + name);
         b.add(data.getAbsolutePath() + ":" + GUEST_DATA);
+        // the app's bridges live in /tmp: hide them, or a plugin could leave its sandbox through them
+        for (String hidden : new String[]{CliBridge.DIR, "/tmp/.droidmux-ipc"}) {
+            File empty = new File(view, "hidden" + hidden);
+            empty.mkdirs();
+            b.add(empty.getAbsolutePath() + ":" + hidden);
+        }
         if (broker) b.add(ipcDir(c, d, name).getAbsolutePath() + ":" + GUEST_BROKER);
         return new Box(b);
     }
