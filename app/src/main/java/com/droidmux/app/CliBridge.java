@@ -15,8 +15,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 final class CliBridge {
     static final String DIR = "/tmp/.droidmux-cmd";
     private static final String MARK = "# droidmux-bridge";
+    private static final String APPROVE = "droidmux-approve";
     private static final Object DIALOG = new Object();
     private static Thread thread;
 
@@ -63,7 +64,9 @@ final class CliBridge {
     static void install(Context c, Distro d) {
         File bin = new File(AlpineManager.rootfs(c, d), "usr/local/bin");
         bin.mkdirs();
-        for (String name : DmCommands.NAMES) {
+        List<String> names = new ArrayList<>(Arrays.asList(DmCommands.NAMES));
+        names.add(APPROVE);
+        for (String name : names) {
             if (!name.startsWith("droidmux")) continue;
             File f = new File(bin, name);
             try {
@@ -158,6 +161,15 @@ final class CliBridge {
         }
     }
 
+    private static String join(String first, List<String> args) {
+        StringBuilder b = new StringBuilder(first);
+        for (String a : args) {
+            if (b.length() > 0) b.append(' ');
+            b.append(a);
+        }
+        return b.toString();
+    }
+
     private static boolean readOnly(String name, List<String> args) {
         if (name.equals("droidmux") || name.equals("droidmux-intanceinfo") || name.equals("droidmux-instanceinfo")) {
             return true;
@@ -185,6 +197,12 @@ final class CliBridge {
             for (int i = 2; i < lines.length - 1; i++) {
                 args.add(lines[i].startsWith("/sdcard") ? hostFile(c, d, lines[i]).getPath() : lines[i]);
             }
+            if (name.equals(APPROVE)) {
+                // only answers yes (exit 0) or no (13): for scripts and servers that want the user's consent
+                status = !args.isEmpty() && approve(c, d, dir, join("", args)) ? 0 : 13;
+                DLog.i("cli", "approval " + (status == 0 ? "granted" : "denied"));
+                return;
+            }
             if (!name.startsWith("droidmux") || !DmCommands.handles(name)) {
                 put(out, "droidmux: unknown command\n", true);
                 return;
@@ -195,7 +213,7 @@ final class CliBridge {
                 status = 13;
                 return;
             }
-            if (!readOnly(name, args) && !approve(d, name, args)) {
+            if (!readOnly(name, args) && !approve(c, d, dir, join(name, args))) {
                 put(out, "Not allowed: the request was denied or not answered on the phone.\n", true);
                 DLog.i("cli", "denied " + name);
                 status = 13;
@@ -213,57 +231,61 @@ final class CliBridge {
         }
     }
 
-    private static boolean approve(Distro d, String name, List<String> args) {
-        final MainActivity a = AppBridge.activity;
-        if (a == null) return false;
-        StringBuilder b = new StringBuilder(name);
-        for (String s : args) b.append(' ').append(s);
-        final String text = "A program in " + d.label + " wants to run:\n\n"
-                + b.toString().replaceAll("\\p{Cntrl}", " ")
-                + "\n\nAllow it only if you started this yourself.";
+    /** Asks on the notification and, when the app is around, in a dialog. The first answer wins; silence is no. */
+    private static boolean approve(Context c, Distro d, File dir, String command) {
         synchronized (DIALOG) {
-            final boolean[] ok = {false};
-            final CountDownLatch done = new CountDownLatch(1);
+            if (!dir.isDirectory() || new File(dir, "cancel").exists()) return false;
+            final MainActivity a = AppBridge.activity;
+            if (a == null && !Approvals.notificationsEnabled(c)) return false;
+            final String title = d.label + " wants to run a command";
+            // control and direction characters could make the text read differently from what runs
+            final String text = command.replaceAll("[\\p{Cc}\\p{Cf}]", " ");
+            final Approvals.Request r = Approvals.open(c, title, text);
             final AlertDialog[] shown = {null};
-            a.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    if (a.isFinishing()) {
-                        done.countDown();
-                        return;
+            if (a != null) {
+                a.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (a.isFinishing() || r.done.getCount() == 0) return;
+                        shown[0] = new AlertDialog.Builder(a)
+                                .setTitle(title)
+                                .setMessage(text + "\n\nAllow it only if you started this yourself.")
+                                .setCancelable(false)
+                                .setPositiveButton("Allow", new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        r.answer(true);
+                                    }
+                                })
+                                .setNegativeButton("Deny", new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        r.answer(false);
+                                    }
+                                })
+                                .show();
                     }
-                    shown[0] = new AlertDialog.Builder(a)
-                            .setTitle("Allow command?")
-                            .setMessage(text)
-                            .setCancelable(false)
-                            .setPositiveButton("Allow", new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    ok[0] = true;
-                                    done.countDown();
-                                }
-                            })
-                            .setNegativeButton("Deny", new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    done.countDown();
-                                }
-                            })
-                            .show();
-                }
-            });
+                });
+            }
             try {
-                done.await(60, TimeUnit.SECONDS);
+                for (int i = 0; i < 120; i++) {
+                    if (r.done.await(500, TimeUnit.MILLISECONDS)) break;
+                    if (!dir.isDirectory() || new File(dir, "cancel").exists()) break;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            a.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    if (shown[0] != null && shown[0].isShowing() && !a.isFinishing()) shown[0].dismiss();
-                }
-            });
-            return ok[0];
+            r.answer(false); // no effect if it was already answered
+            Approvals.close(c, r);
+            if (a != null) {
+                a.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (shown[0] != null && shown[0].isShowing() && !a.isFinishing()) shown[0].dismiss();
+                    }
+                });
+            }
+            return r.allowed;
         }
     }
 
